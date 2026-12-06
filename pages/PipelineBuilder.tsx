@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { PIPELINES, TOOLS } from '../data/tools';
-import { Pipeline, PipelineStep, PipelineContext, getToolReadiness } from '../types';
+import { Pipeline, PipelineStep, PipelineContext, Tool, getToolReadiness } from '../types';
 import { runPipeline, validatePipeline } from '../lib/pipelineService';
 import { PipelinePlanner } from '../src/services/pipelineService';
+import { CertificationSystem } from '../src/services/certificationService';
 import { 
   Play, 
   ChevronRight, 
@@ -21,7 +22,9 @@ import {
   ChevronUp,
   Search,
   Clock,
-  Info
+  Info,
+  ShieldCheck,
+  Sparkles
 } from 'lucide-react';
 
 export const PipelineBuilder: React.FC = () => {
@@ -44,6 +47,62 @@ export const PipelineBuilder: React.FC = () => {
 
   const categories = ['All', ...Array.from(new Set(TOOLS.map(t => t.category)))];
 
+  const renderStabilityBadge = (tool: Tool) => {
+    const cert = tool.certification || CertificationSystem.evaluateTool(tool);
+    const readiness = getToolReadiness(tool);
+    const status = cert?.status || readiness.stability;
+
+    if (status === 'stable') {
+      return (
+        <span 
+          id={`tool-badge-stable-${tool.id}`}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 tracking-tight"
+          title={`Stability: Stable (${Math.round(cert.score * 100)}% quality score)`}
+        >
+          <ShieldCheck size={11} className="text-emerald-600" />
+          <span>Stable</span>
+        </span>
+      );
+    }
+
+    if (status === 'certified') {
+      return (
+        <span 
+          id={`tool-badge-certified-${tool.id}`}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200 tracking-tight"
+          title={`Stability: Certified (${Math.round(cert.score * 100)}% quality score)`}
+        >
+          <CheckCircle2 size={11} className="text-blue-600" />
+          <span>Certified</span>
+        </span>
+      );
+    }
+
+    if (status === 'candidate') {
+      return (
+        <span 
+          id={`tool-badge-candidate-${tool.id}`}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 tracking-tight"
+          title="Stability: Candidate (Under verification)"
+        >
+          <Zap size={11} className="text-purple-600" />
+          <span>Candidate</span>
+        </span>
+      );
+    }
+
+    return (
+      <span 
+        id={`tool-badge-draft-${tool.id}`}
+        className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 tracking-tight"
+        title="Stability: Alpha/Draft"
+      >
+        <AlertCircle size={11} className="text-amber-600" />
+        <span>Draft</span>
+      </span>
+    );
+  };
+
   useEffect(() => {
     if (pipeline) {
       setValidation(validatePipeline(pipeline));
@@ -56,11 +115,9 @@ export const PipelineBuilder: React.FC = () => {
       if (found) {
         setPipeline(JSON.parse(JSON.stringify(found))); // Deep clone
       } else {
-        // If not found in templates, maybe it's a custom one (not implemented yet)
         navigate('/tools');
       }
     } else {
-      // New empty pipeline
       setPipeline({
         id: `custom-${Date.now()}`,
         name: "New Pipeline",
@@ -82,9 +139,7 @@ export const PipelineBuilder: React.FC = () => {
         pipeline, 
         initialInput,
         (stepId) => setActiveStepId(stepId),
-        (stepId, output) => {
-          // Optional: update UI as steps complete
-        }
+        (stepId, output) => {}
       );
       setContext(result);
     } catch (err: any) {
@@ -145,9 +200,10 @@ export const PipelineBuilder: React.FC = () => {
   };
 
   const handleAutoBuild = async () => {
-    if (!initialInput) return;
+    if (!initialInput.trim()) return;
     
     setIsRunning(true);
+    setError(null);
     try {
       const capabilities = await PipelinePlanner.decomposeIntent(initialInput);
       const plan = PipelinePlanner.createPlan(capabilities);
@@ -179,7 +235,6 @@ export const PipelineBuilder: React.FC = () => {
 
   const handleSave = () => {
     if (!pipeline) return;
-    // Mock save: in a real app, this would go to Firestore
     const savedPipelines = JSON.parse(localStorage.getItem('custom_pipelines') || '[]');
     const existingIndex = savedPipelines.findIndex((p: any) => p.id === pipeline.id);
     
@@ -197,7 +252,8 @@ export const PipelineBuilder: React.FC = () => {
 
   const filteredTools = TOOLS.filter(t => {
     const matchesSearch = t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         t.category.toLowerCase().includes(searchTerm.toLowerCase());
+                         t.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         (t.capabilities && t.capabilities.some(c => c.toLowerCase().includes(searchTerm.toLowerCase())));
     const matchesCategory = activeCategory === 'All' || t.category === activeCategory;
     return matchesSearch && matchesCategory;
   });
@@ -209,10 +265,10 @@ export const PipelineBuilder: React.FC = () => {
            <div className="flex items-center gap-2 text-blue-600 font-bold text-xs uppercase tracking-widest mb-1">
              <Zap size={14} fill="currentColor" /> Pipeline Builder
            </div>
-           <h1 className="text-4xl font-bold text-gray-900 tracking-tight">{pipeline.name}</h1>
-           <p className="text-gray-500">{pipeline.description}</p>
+           <h1 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">{pipeline.name}</h1>
+           <p className="text-gray-500 text-sm mt-1">{pipeline.description}</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex items-center gap-3">
            {!validation.isValid && (
              <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 text-amber-700 rounded-lg text-xs font-bold border border-amber-100">
                <AlertCircle size={14} />
@@ -220,8 +276,9 @@ export const PipelineBuilder: React.FC = () => {
              </div>
            )}
            <button 
+             id="pipeline-save-button"
              onClick={handleSave}
-             className="p-2 bg-white border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors"
+             className="p-2 bg-white border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
              title="Save Pipeline"
            >
               <Copy size={18} />
@@ -232,32 +289,57 @@ export const PipelineBuilder: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Input & Steps */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Initial Input */}
+          {/* Initial Input Card with Fast Generate Action on Mobile/Desktop */}
           <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-              <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                <ArrowRight size={18} className="text-blue-600" /> Initial Input
+              <h3 className="font-bold text-gray-900 flex items-center gap-2 text-sm md:text-base">
+                <ArrowRight size={18} className="text-blue-600" /> Initial Input & Intent
               </h3>
               <button 
+                id="pipeline-clear-input-button"
                 onClick={() => setInitialInput('')}
                 className="text-xs text-gray-500 hover:text-red-600 font-medium"
               >
                 Clear
               </button>
             </div>
-            <textarea 
-              className="w-full h-40 p-6 font-mono text-base md:text-sm focus:outline-none resize-none"
-              placeholder="Paste your data here (JSON, URL, Text...)"
-              value={initialInput}
-              onChange={(e) => setInitialInput(e.target.value)}
-            />
+            
+            <div className="p-4 md:p-6 space-y-4">
+              <textarea 
+                id="pipeline-initial-input"
+                className="w-full h-32 md:h-36 p-4 font-mono text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none bg-gray-50/30"
+                placeholder="Paste payload (JSON, URL, Text) or describe what to do (e.g., 'Parse CSV and extract emails')..."
+                value={initialInput}
+                onChange={(e) => setInitialInput(e.target.value)}
+              />
+
+              {/* Mobile-First AI Generate Bar directly next to Input */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1 border-t border-gray-100">
+                <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <Sparkles size={14} className="text-blue-600 flex-shrink-0" />
+                  <span>AI capability decomposition ready</span>
+                </div>
+                <button
+                  id="pipeline-generate-trigger-primary"
+                  onClick={handleAutoBuild}
+                  disabled={isRunning || !initialInput.trim()}
+                  className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs md:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
+                >
+                  {isRunning ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
+                  <span>Generate Pipeline with AI</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Steps List */}
           <div className="space-y-4">
-            <h3 className="font-bold text-gray-900 px-2 flex items-center gap-2">
-              Pipeline Steps ({pipeline.steps.length})
-            </h3>
+            <div className="flex items-center justify-between px-2">
+              <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                Pipeline Steps ({pipeline.steps.length})
+              </h3>
+              <span className="text-xs text-gray-400 font-medium">Auto-verified types</span>
+            </div>
             
             {pipeline.steps.map((step, index) => {
               const tool = TOOLS.find(t => t.id === step.toolId);
@@ -267,6 +349,7 @@ export const PipelineBuilder: React.FC = () => {
               return (
                 <div 
                   key={step.id} 
+                  id={`pipeline-step-${step.id}`}
                   className={`relative bg-white border rounded-2xl transition-all ${
                     isActive ? 'border-blue-500 ring-4 ring-blue-50 shadow-lg' : 'border-gray-200 shadow-sm'
                   }`}
@@ -276,19 +359,15 @@ export const PipelineBuilder: React.FC = () => {
                       {index + 1}
                     </div>
                     
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-gray-900">{step.title}</h4>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center flex-wrap gap-2 mb-1">
+                        <h4 className="font-bold text-gray-900 text-sm md:text-base truncate">{step.title}</h4>
                         <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">
                           {tool?.category}
                         </span>
-                        {tool && getToolReadiness(tool).pipelineConfidence < 0.7 && (
-                          <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100 flex items-center gap-1">
-                            <AlertCircle size={10} /> Low Confidence
-                          </span>
-                        )}
+                        {tool && renderStabilityBadge(tool)}
                       </div>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-gray-500 truncate">
                         {tool?.description} 
                         {tool && ` • Reliability: ${Math.round(getToolReadiness(tool).reliability * 100)}%`}
                       </p>
@@ -296,6 +375,7 @@ export const PipelineBuilder: React.FC = () => {
 
                     <div className="flex items-center gap-1">
                       <button 
+                        id={`step-config-${step.id}`}
                         onClick={() => setExpandedStepId(expandedStepId === step.id ? null : step.id)}
                         className={`p-1.5 rounded-lg transition-colors ${expandedStepId === step.id ? 'bg-blue-50 text-blue-600' : 'text-gray-400 hover:text-gray-900 hover:bg-gray-50'}`}
                         title="Step Settings"
@@ -303,6 +383,7 @@ export const PipelineBuilder: React.FC = () => {
                         <Settings2 size={16} />
                       </button>
                       <button 
+                        id={`step-move-up-${step.id}`}
                         onClick={() => moveStep(index, 'up')}
                         disabled={index === 0}
                         className="p-1.5 text-gray-400 hover:text-gray-900 hover:bg-gray-50 rounded-lg disabled:opacity-30"
@@ -310,6 +391,7 @@ export const PipelineBuilder: React.FC = () => {
                         <ChevronUp size={16} />
                       </button>
                       <button 
+                        id={`step-move-down-${step.id}`}
                         onClick={() => moveStep(index, 'down')}
                         disabled={index === pipeline.steps.length - 1}
                         className="p-1.5 text-gray-400 hover:text-gray-900 hover:bg-gray-50 rounded-lg disabled:opacity-30"
@@ -317,6 +399,7 @@ export const PipelineBuilder: React.FC = () => {
                         <ChevronDown size={16} />
                       </button>
                       <button 
+                        id={`step-delete-${step.id}`}
                         onClick={() => removeStep(step.id)}
                         className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
                       >
@@ -402,16 +485,17 @@ export const PipelineBuilder: React.FC = () => {
               );
             })}
 
-            {/* Add Step Button */}
+            {/* Add Step Modal/Selector */}
             {isAddingStep ? (
               <div className="bg-white border border-blue-200 rounded-2xl p-4 shadow-xl animate-in zoom-in-95">
                 <div className="flex flex-col gap-4 mb-4">
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                     <input 
+                      id="search-tools-input"
                       autoFocus
                       type="text" 
-                      placeholder="Search tools..." 
+                      placeholder="Search by tool name, category, or capability..." 
                       className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-base focus:outline-none focus:border-blue-400"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
@@ -435,19 +519,30 @@ export const PipelineBuilder: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-1 pr-2 custom-scrollbar">
+                <div className="max-h-64 overflow-y-auto space-y-1.5 pr-2 custom-scrollbar">
                   {filteredTools.length > 0 ? (
                     filteredTools.map(t => (
                       <button 
                         key={t.id}
+                        id={`add-tool-step-${t.id}`}
                         onClick={() => addStep(t.id)}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-blue-50 flex items-center justify-between group"
+                        className="w-full text-left p-2.5 rounded-xl hover:bg-blue-50/70 border border-transparent hover:border-blue-100 flex items-center justify-between group transition-colors"
                       >
-                        <div>
-                          <div className="font-bold text-sm text-gray-900 group-hover:text-blue-700">{t.name}</div>
-                          <div className="text-[10px] text-gray-500">{t.category}</div>
+                        <div className="min-w-0 flex-1 pr-3">
+                          <div className="flex items-center gap-2 mb-0.5">
+                            <span className="font-bold text-sm text-gray-900 group-hover:text-blue-700 truncate">{t.name}</span>
+                            <span className="text-[10px] text-gray-400 font-medium">({t.category})</span>
+                            {renderStabilityBadge(t)}
+                          </div>
+                          <div className="text-xs text-gray-500 truncate">{t.description}</div>
                         </div>
-                        {!t.run && <span className="text-[8px] text-red-400 font-bold uppercase">No Run</span>}
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {t.run ? (
+                            <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">Ready</span>
+                          ) : (
+                            <span className="text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded font-semibold">UI Only</span>
+                          )}
+                        </div>
                       </button>
                     ))
                   ) : (
@@ -457,6 +552,7 @@ export const PipelineBuilder: React.FC = () => {
                   )}
                 </div>
                 <button 
+                  id="cancel-add-step-button"
                   onClick={() => setIsAddingStep(false)}
                   className="w-full mt-4 py-2 text-sm font-bold text-gray-500 hover:text-gray-900"
                 >
@@ -466,30 +562,34 @@ export const PipelineBuilder: React.FC = () => {
             ) : (
               <div className="space-y-4">
                 <button 
+                  id="pipeline-add-step-button"
                   onClick={() => setIsAddingStep(true)}
                   className="w-full py-4 border-2 border-dashed border-gray-200 rounded-2xl text-gray-400 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/30 transition-all flex items-center justify-center gap-2 font-bold"
                 >
                   <Plus size={20} /> Add Step
                 </button>
 
-                {/* Pipeline Actions - Moved to bottom for better UX */}
-                <div className="flex flex-col sm:flex-row gap-3 pt-4">
+                {/* Primary Execution Bar */}
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
                   <button 
+                    id="pipeline-run-button"
                     onClick={handleRun}
                     disabled={isRunning || pipeline.steps.length === 0}
                     className="flex-1 px-6 py-4 bg-gray-900 text-white font-bold rounded-2xl hover:bg-gray-800 transition-all flex items-center justify-center gap-3 shadow-xl shadow-gray-900/20 disabled:opacity-50 active:scale-95"
                   >
                     {isRunning ? <Loader2 size={20} className="animate-spin" /> : <Play size={20} fill="currentColor" />}
-                    <span className="text-lg">Run Pipeline</span>
+                    <span className="text-base md:text-lg">Run Pipeline ({pipeline.steps.length} Steps)</span>
                   </button>
                   
                   <button 
+                    id="pipeline-generate-trigger-secondary"
                     onClick={handleAutoBuild}
-                    disabled={!initialInput}
-                    className="px-6 py-4 bg-blue-50 text-blue-700 font-bold rounded-2xl hover:bg-blue-100 transition-all flex items-center justify-center gap-3 disabled:opacity-50 active:scale-95"
+                    disabled={isRunning || !initialInput.trim()}
+                    className="px-5 py-4 bg-blue-50 text-blue-700 font-bold rounded-2xl hover:bg-blue-100 transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95 text-sm md:text-base"
+                    title="Auto-build pipeline using AI"
                   >
-                    <Wand2 size={20} />
-                    <span className="text-lg">Auto-Build</span>
+                    <Wand2 size={18} />
+                    <span>Auto-Build</span>
                   </button>
                 </div>
               </div>
@@ -499,13 +599,14 @@ export const PipelineBuilder: React.FC = () => {
 
         {/* Right Column: Results */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm h-full flex flex-col min-h-[600px]">
+          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm h-full flex flex-col min-h-[500px] lg:min-h-[600px]">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-              <h3 className="font-bold text-gray-900 flex items-center gap-2">
+              <h3 className="font-bold text-gray-900 flex items-center gap-2 text-sm md:text-base">
                 <CheckCircle2 size={18} className="text-green-600" /> Execution Output
               </h3>
               {context && (
                 <button 
+                  id="pipeline-copy-output-button"
                   onClick={() => {
                     const lastStep = pipeline.steps[pipeline.steps.length - 1];
                     const output = context.stepOutputs[lastStep.id];
@@ -518,18 +619,18 @@ export const PipelineBuilder: React.FC = () => {
               )}
             </div>
             
-            <div className="flex-1 p-6 overflow-y-auto bg-gray-900 text-gray-100 font-mono text-sm custom-scrollbar">
+            <div className="flex-1 p-4 md:p-6 overflow-y-auto bg-gray-900 text-gray-100 font-mono text-xs md:text-sm custom-scrollbar">
               {isRunning ? (
-                <div className="h-full flex flex-col items-center justify-center text-gray-500 space-y-4">
+                <div className="h-full flex flex-col items-center justify-center text-gray-500 space-y-4 py-16">
                   <Loader2 size={32} className="animate-spin text-blue-500" />
                   <p className="animate-pulse">Executing pipeline steps...</p>
                 </div>
               ) : error ? (
-                <div className="flex items-start gap-3 text-red-400">
+                <div className="flex items-start gap-3 text-red-400 p-2">
                   <AlertCircle size={18} className="flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold mb-1">Execution Failed</p>
-                    <p className="text-xs opacity-80">{error}</p>
+                    <p className="font-bold mb-1">Execution Notice</p>
+                    <p className="text-xs opacity-80 whitespace-pre-wrap">{error}</p>
                   </div>
                 </div>
               ) : context ? (
@@ -543,11 +644,11 @@ export const PipelineBuilder: React.FC = () => {
                       <div key={step.id} className="space-y-2">
                         <div className="flex items-center justify-between border-b border-gray-800 pb-1">
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
                               Step {i + 1}: {step.title}
                             </span>
                             {metrics && (
-                              <span className="text-[10px] text-gray-600 flex items-center gap-1">
+                              <span className="text-[10px] text-gray-500 flex items-center gap-1">
                                 <Clock size={10} /> {metrics.duration}ms
                               </span>
                             )}
@@ -566,20 +667,20 @@ export const PipelineBuilder: React.FC = () => {
                         {diffStepId === step.id ? (
                           <div className="grid grid-cols-2 gap-4 text-[11px]">
                             <div className="space-y-1">
-                              <div className="text-[9px] text-gray-600 font-bold uppercase">Input</div>
-                              <pre className="p-2 bg-gray-800/50 rounded border border-gray-800 overflow-x-auto">
+                              <div className="text-[9px] text-gray-400 font-bold uppercase">Input</div>
+                              <pre className="p-2 bg-gray-800/50 rounded border border-gray-800 overflow-x-auto text-[10px]">
                                 {i === 0 ? initialInput : context.stepOutputs[pipeline.steps[i-1].id]}
                               </pre>
                             </div>
                             <div className="space-y-1">
                               <div className="text-[9px] text-blue-400 font-bold uppercase">Output</div>
-                              <pre className="p-2 bg-blue-900/20 rounded border border-blue-900/30 overflow-x-auto">
+                              <pre className="p-2 bg-blue-900/20 rounded border border-blue-900/30 overflow-x-auto text-[10px]">
                                 {typeof output === 'string' ? output : JSON.stringify(output, null, 2)}
                               </pre>
                             </div>
                           </div>
                         ) : (
-                          <pre className="whitespace-pre-wrap break-all opacity-90">
+                          <pre className="whitespace-pre-wrap break-all opacity-90 text-[11px] md:text-xs">
                             {typeof output === 'string' ? output : JSON.stringify(output, null, 2)}
                           </pre>
                         )}
@@ -591,9 +692,9 @@ export const PipelineBuilder: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-gray-600 text-center space-y-4">
-                  <Play size={48} className="opacity-20" />
-                  <p className="max-w-[200px]">Configure your steps and click "Run Pipeline" to see results.</p>
+                <div className="h-full flex flex-col items-center justify-center text-gray-500 text-center space-y-4 py-16">
+                  <Play size={40} className="opacity-20" />
+                  <p className="max-w-[220px] text-xs">Configure your steps or use AI Auto-Build to generate and run your workflow.</p>
                 </div>
               )}
             </div>

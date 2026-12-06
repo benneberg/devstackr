@@ -25,5 +25,21 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "include": [
+    "src/**/*",
+    "core/**/*",
+    "pages/**/*",
+    "components/**/*",
+    "contexts/**/*",
+    "data/**/*",
+    "lib/**/*",
+    "types.ts",
+    "App.tsx",
+    "index.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

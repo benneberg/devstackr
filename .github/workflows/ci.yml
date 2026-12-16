@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22.x]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Smoke test production server
+        run: |
+          NODE_ENV=production PORT=3199 node server.ts &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          sleep 2
+          ROOT_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3199/)
+          SPA_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3199/projects/smoke-check)
+          API_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:3199/api/gemini/assistant -H "Content-Type: application/json" -d '{}')
+          echo "Production smoke check -> ROOT:$ROOT_CODE SPA:$SPA_CODE API_VALIDATION:$API_CODE"
+          test "$ROOT_CODE" = "200"
+          test "$SPA_CODE" = "200"
+          test "$API_CODE" = "400"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-bundle
+          path: dist/
+          retention-days: 7

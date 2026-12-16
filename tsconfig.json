@@ -37,7 +37,8 @@
     "types.ts",
     "App.tsx",
     "index.tsx",
-    "server.ts"
+    "server.ts",
+    "tests/**/*"
   ],
   "exclude": [
     "node_modules",

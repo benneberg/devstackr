@@ -1,69 +1,105 @@
-# DevTools Workspace Technical Documentation
+# DevTools Platform — Technical Documentation
 
-## 🏗️ Architecture Overview
+## 1. Architecture Overview
 
-DevTools Workspace is a React-based Single Page Application (SPA) designed for high performance and extensibility. It uses a modular architecture where tools are registered in a central registry and can be composed into complex pipelines.
+DevTools Platform is a full-stack TypeScript application pairing a **React 19 + Vite 6** frontend with an **Express 5** backend (`server.ts`) running on port `3000`.
 
-### Core Technologies
-- **React 19**: UI framework.
-- **Vite**: Build tool and dev server.
-- **Tailwind CSS**: Utility-first styling.
-- **Lucide React**: Icon library.
-- **Framer Motion**: Animation engine.
-- **Google Generative AI SDK**: For AI-powered expert assistance.
+- **Development (`npm run dev`)**: `tsx server.ts` starts Express and mounts Vite in `middlewareMode: true` for instant SPA serving alongside `/api/gemini/*` backend routes.
+- **Production (`npm run build && npm start`)**: `vite build` compiles static assets to `dist/`, and `node server.ts` (running natively on Node `>= 22`) serves `dist/` plus an Express 5-compatible SPA fallback middleware (excluding `/api/*` paths) alongside the API endpoints.
 
----
+### Core Stack
 
-## 🛠️ Tool System
-Each tool is defined in `/data/tools.ts` and must satisfy the `Tool` interface.
-
-### Capability System (`/src/services/capabilityService.ts`)
-We use a **Capability-Centric Architecture**. Instead of matching tools by name, the system matches them by canonical capabilities (e.g., `jwt.decode`).
-- **CapabilityRegistry**: Acts as the source of truth for all supported atomic actions.
-- **CapabilityMatcher**: Resolves a list of required capabilities into a set of executable tools.
-
-### Certification System (`/src/services/certificationService.ts`)
-The `CertificationSystem` evaluates tool metadata (`openSpecs`) to generate a quality score:
-- **Stability**: Alpha, Beta, or Stable.
-- **Reliability**: A weighted average of documentation completeness and test coverage.
-- **Pipeline Confidence**: Determines if a tool is safe to be suggested in an automated sequence.
+| Layer | Technology |
+| --- | --- |
+| UI & Routing | React 19, TypeScript 5.8, React Router v7 (`HashRouter`), Tailwind CSS 4 |
+| Backend Server | Express 5 (`server.ts`), Node.js `>= 22` |
+| AI Integration | `@google/genai` Interactions API (`ai.interactions.create`, `gemini-4-hydrogen`) |
+| Local Persistence | IndexedDB v2 (`IdeaVaultDB` in `lib/ideaVaultDb.ts`) + `localStorage` (`lib/mockFirebase.ts`) |
+| Markdown & Icons | `react-markdown`, `lucide-react`, `motion` |
+| Testing & CI | Node native `node:test` (`tsx --test`), GitHub Actions (`ci.yml`, `security.yml`) |
 
 ---
 
-## ⛓️ Pipeline Engine
+## 2. Server-Side Gemini API Layer (`server.ts`)
 
-### Intent Decomposition (AI Planner)
-The `PipelinePlanner` (`/src/services/pipelineService.ts`) utilizes the **Gemini 2.0 Flash** model to parse natural language requests.
-1. The planner maps the user's intent to a list of atomic **capabilities**.
-2. The `CapabilityMatcher` finds the best tools that provide those capabilities.
-3. The engine performs a **Type Validation** pass to ensure data flows correctly between steps.
+All `@google/genai` SDK calls execute exclusively on the server via `GoogleGenAI` initialized with `process.env.GEMINI_API_KEY` and `User-Agent: 'aistudio-build'`. Every endpoint uses `ai.interactions.create` with `model: 'gemini-4-hydrogen'`, `store: false`, bounded input validation, and transient retry backoff (`withRetry`):
 
-### Execution Flow
-1. **Context Initialization**: `PipelineContext` is created with the initial user input.
-2. **Sequential Run**: Each tool's `run()` function is invoked with the output of the previous step.
-3. **Error Recovery**: If a step fails, the planner can initiate a "Feedback Loop" to suggest fixes or alternative toolpaths.
-
-### Key Files
-- `src/lib/pipelineService.ts`: Contains the core logic for running, validating, and auto-building pipelines.
-- `src/pages/PipelineBuilder.tsx`: The interactive UI for creating and managing pipelines.
+| Endpoint | Consumer | Purpose |
+| --- | --- | --- |
+| `POST /api/gemini/pipeline` | `src/services/pipelineService.ts` | Decomposes natural-language prompts into canonical capability arrays (`response_format` JSON schema) and diagnoses execution failures (`feedback`). |
+| `POST /api/gemini/doc-assist` | `lib/ideaVaultDb.ts` (`DocAssistService`) | `draft_section` drafts grounded Markdown for one document section (marking missing facts as `[TODO: ...]`); `review_completeness` returns structured strengths & gap recommendations. |
+| `POST /api/gemini/assistant` | `components/tools/ScraperExpert.tsx` | Engineering domain assistant using server-side allowlisted `EXPERT_PROMPTS` (`web-scraper`, `security-analyst`, `devops-engineer`, `frontend-architect`) and `thinking_level` (`low` / `high`). |
 
 ---
 
-## 🔐 Authentication & Data Persistence (Current Status)
+## 3. Tool Registry, Capabilities & Certification
 
-**Note: The current implementation uses mock services for demonstration purposes.**
+### Tool Catalog (`data/tools.ts` & `components/ToolRegistry.tsx`)
+Each tool implements the `Tool` interface in `types.ts` with `capabilities`, `inputTypes`, `outputTypes`, optional `openSpecs`, and an async client-side `run()` function.
 
-### Mock Services (`/lib/mockFirebase.ts`)
-- **`mockAuth`**: Simulates user login/logout and session management.
-- **`mockFirestore`**: Simulates a NoSQL database using `localStorage`. It persists user profiles, favorites, and recently used tools.
+### Capability Registry & Duplicate Prevention (`core/capabilities/registry.ts`)
+- **`DuplicatePreventionEngine`**: Enforces the `one capability -> one canonical tool` invariant (`detectDuplicates`, `checkToolForConflicts`).
+- **`CapabilityRegistry`**: Singleton registry indexing tools by `Capability` ID and throwing `CapabilityConflictError` if a second tool claims an already-registered capability.
+- **`CapabilityMatcher`**: Resolves ordered capability arrays (`resolvePipeline`) into executable tools and reports missing capabilities.
 
-### Future Integration
-To move to production, the mock services should be replaced with real Firebase Auth and Firestore. The `UserContext` is already structured to support this transition with minimal changes to the UI components.
+### Certification System (`src/services/certificationService.ts`)
+`CertificationSystem.evaluateTool(tool)` computes a weighted quality score from `openSpecs` (`0.4 * completeness + 0.4 * testCoverage + 0.2 * stability - knownIssuesPenalty`):
+- `>= 0.85`: `stable`
+- `>= 0.70`: `certified`
+- `>= 0.50`: `candidate`
+- `< 0.50` or missing `openSpecs`: `draft`
+
+Tools rated `certified` or `stable` pass `CertificationSystem.isPipelineSafe(cert)`.
 
 ---
 
-## 🚀 Future Improvements
-- **Real Firebase Integration**: Replace mock auth and storage with real Firebase services.
-- **Cloud Pipeline Execution**: Allow pipelines to run on a server for long-running tasks.
-- **Tool Marketplace**: A system for users to share and import custom tool definitions.
-- **Advanced AI Integration**: Use Gemini to automatically suggest and build pipelines based on natural language descriptions.
+## 4. Pipeline Engine (`pages/PipelineBuilder.tsx`)
+
+1. **Intent Planning**: `PipelinePlanner.parseIntentToCapabilities()` sends the user's goal and known capability identifiers to `POST /api/gemini/pipeline`.
+2. **Resolution & Type Validation**: `CapabilityMatcher` resolves canonical tools and checks `DataType` compatibility (`inputTypes` / `outputTypes`) across adjacent steps, displaying stability/certification badges per step.
+3. **Sequential Execution & PoC Export**: Runs each step's `run()` sequentially with intermediate output inspection. Users can click **Save to PoC Report** to create a pre-populated `proof-of-concept-report` `StructuredDocument` linked directly to the pipeline.
+
+---
+
+## 5. Projects (IdeaVault) & Document Templates (`lib/ideaVaultDb.ts`)
+
+### IndexedDB Schema (`IdeaVaultDB`, version `2`)
+Upgrades additively while preserving v1 `ideas` records:
+- **`ideas`**: Stores `IdeaItem` records (`id`, `status`, `category`, `shortDescription`, `notes`, `tags`, links, compressed JPEG `images`, legacy `docs`, `linkedDocumentIds`, `linkedPipelineIds`, `linkedWorksetIds`).
+- **`documents`**: Stores `StructuredDocument` records with `templateSnapshot`, ordered `DocumentSection[]`, `metadata`, and bidirectional `relationships` (`ideaIds`, `documentIds`, `pipelineIds`).
+- **`templates`**: Stores `DocumentTemplate` records; idempotently seeded on first database open with the **12 built-in templates** from `data/documentTemplates.ts` (`isBuiltIn: true`) alongside user-created custom templates.
+
+### Key Engineering Safeguards in `lib/ideaVaultDb.ts`
+- **Serialized Per-Document Save Queue (`enqueueDocSave`)**: Guarantees rapid debounced autosaves in `DocumentEditor.tsx` never overwrite newer edits out of order.
+- **Client-Side Image Compression (`IdeaService.compressImageFile`)**: Scales uploaded images (max `1400px`) and compresses them as JPEG (`0.8` quality) via `<canvas>` to keep IndexedDB payloads compact.
+- **Non-Destructive Legacy Conversion (`DocumentService.createFromLegacyDoc`)**: Converts legacy `idea.docs` attachments into standalone `StructuredDocument` records without deleting or mutating the original attachment.
+- **IdeaVault v1 & v2 Backup Engine (`BackupService`)**: Parses both v1 (`{ app: 'IdeaVault', version: 1, ideas }`, raw arrays, or single idea objects) and v2 (`backupVersion: 2` bundles with ideas, documents, and custom templates) with user-selectable conflict resolution (`copy`, `overwrite`, `skip`).
+- **Safe Markdown Assembly & Rendering**: `DocumentService.assembleMarkdown()` compiles YAML front matter + enabled sections in order; `components/common/MarkdownRenderer.tsx` enforces `safeExternalUrl` (`http:` / `https:` only) so unsafe schemes like `javascript:` or `data:` cannot become clickable links.
+
+---
+
+## 6. Routing & Navigation (`App.tsx`)
+
+| Route | Page | Purpose |
+| --- | --- | --- |
+| `/` | `Dashboard` | Workspace overview: stats, Smart Workset banner, Projects summary, Documents summary, Favorites & Recent tools |
+| `/projects`, `/projects/:id` | `Projects` | IdeaVault Cards/Compact catalog, stage graduation, image uploads, PoC links, and JSON backup import/export |
+| `/documents` | `Documents` | Document catalog, status/type filters, template creation modal, and Markdown exports |
+| `/documents/:id` | `DocumentEditor` | Two-pane outline + section Markdown editor, full preview, `.md` export, and optional Gemini AI draft/review drawer |
+| `/tools`, `/tools/:id` | `ToolCatalog` / `ToolDetail` | 50+ tools discovery and standalone tool execution |
+| `/pipelines`, `/pipelines/:id` | `PipelineBuilder` | Visual & AI-assisted multi-tool pipeline orchestration |
+
+---
+
+## 7. Automated Testing & CI/CD
+
+- **Unit Tests (`npm test`)**: Executes `tests/platform.test.ts` via `tsx --test`, validating:
+  - Zero duplicate capability conflicts across `TOOLS` and `CapabilityRegistry` enforcement
+  - `CertificationSystem` scoring and pipeline safety gates
+  - Integrity of all 12 built-in `DocumentTemplate` definitions
+  - `DocumentService.assembleMarkdown` output and `BackupService.parseBackupJson` v1/v2 parsing
+  - `safeExternalUrl` protocol allowlisting
+- **GitHub Actions Workflows**:
+  - `.github/workflows/ci.yml`: Runs `npm run lint`, `npm test`, `npm run build`, and a live `NODE_ENV=production node server.ts` HTTP smoke test.
+  - `.github/workflows/security.yml`: Enforces the server-only Gemini SDK boundary and runs `npm audit --omit=dev --audit-level=high`.
+  - `.github/dependabot.yml`: Schedules weekly npm and GitHub Actions version updates.

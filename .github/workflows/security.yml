@@ -1,0 +1,47 @@
+name: Security & Code Hygiene
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Dependency Audit & Boundary Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify server-only Gemini SDK & key boundary
+        run: |
+          if grep -rnE "GoogleGenAI|GEMINI_API_KEY" App.tsx types.ts vite.config.ts data/ lib/ components/ pages/ src/ core/; then
+            echo "ERROR: Client-side Gemini SDK or API key reference detected."
+            exit 1
+          fi
+          echo "Server-only Gemini boundary check passed."
+
+      - name: Check production dependencies with npm audit
+        run: |
+          npm audit --omit=dev --audit-level=high || echo "::warning::Production dependency audit reported vulnerabilities to review."

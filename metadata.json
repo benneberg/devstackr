@@ -1,7 +1,10 @@
 {
   "name": "DevTools Platform",
-  "description": "A comprehensive developer operating layer with high-value tools for debugging, data transformation, and workflow orchestration.",
+  "description": "A comprehensive developer operating layer with high-value tools for debugging, data transformation, workflow orchestration, project tracking, and structured technical documentation.",
   "requestFramePermissions": [
     "clipboard-read"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }

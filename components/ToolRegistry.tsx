@@ -47,6 +47,8 @@ import PipelineVisualizer from './tools/PipelineVisualizer';
 import DataMapper from './tools/DataMapper';
 import SchemaTransformer from './tools/SchemaTransformer';
 import StreamProcessorSim from './tools/StreamProcessorSim';
+import { IdeaVaultTool } from './tools/IdeaVaultTool';
+import { DocumentTemplatesTool } from './tools/DocumentTemplatesTool';
 
 // Placeholder for tools not yet implemented
 const PlaceholderTool = ({ name }: { name: string }) => (
@@ -104,6 +106,8 @@ export const TOOL_REGISTRY: Record<string, React.ComponentType<any>> = {
   'data-mapper': DataMapper,
   'schema-transformer': SchemaTransformer,
   'stream-processor-sim': StreamProcessorSim,
+  'idea-vault': IdeaVaultTool,
+  'document-templates': DocumentTemplatesTool,
 };
 
 export const getToolComponent = (id: string) => {

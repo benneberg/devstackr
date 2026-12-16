@@ -1,0 +1,539 @@
+# IdeaVault 2.0 --- Implementation Plan
+
+**Status:** Proposed\
+**Version:** 0.1\
+**Date:** 2026-12-13\
+**Approach:** Incremental implementation on top of the existing
+IdeaVault application.
+
+## 1. Executive recommendation
+
+Do not start from scratch. The current app already solves several hard
+and valuable problems: local persistence, idea/project CRUD, image
+attachments, nested Markdown documents, mobile-oriented UI, theme
+preferences, search/filtering, and JSON backup/import.
+
+The implementation should preserve that foundation and introduce the
+document system as a new domain capability. Refactor only the parts that
+need to change. Avoid a large "rewrite first" phase.
+
+## 2. Delivery principles
+
+-   Preserve user data before changing schema or behavior.
+-   Keep each phase usable and independently testable.
+-   Prefer additive schema changes.
+-   Keep Markdown as the source of truth.
+-   Keep template data separate from application logic.
+-   Do not let template edits silently alter existing documents.
+-   Make legacy conversion explicit and reversible.
+-   Avoid introducing a framework, backend, or build system unless a
+    concrete requirement emerges.
+-   Maintain a single-file deployment option if that is how the app is
+    currently distributed.
+
+## 3. Workstreams and phases
+
+## Phase 0 --- Baseline, backup, and stabilization
+
+**Objective:** Establish a safe baseline before changing persistence or
+UI.
+
+### Tasks
+
+1.  Save an untouched copy of the current `index.html`.
+2.  Export a full IdeaVault JSON backup from the running app.
+3.  Record the current database name, version, object stores, and
+    indexes.
+4.  Confirm the current import/export behavior with representative data.
+5.  Identify the boundaries of the existing inline code:
+    -   IndexedDB wrapper.
+    -   Idea state and CRUD.
+    -   Idea rendering and filtering.
+    -   Nested Markdown document modal.
+    -   Import/export.
+    -   Theme and view-mode preferences.
+6.  Add a small regression checklist for existing functionality.
+7.  If practical, extract the existing JavaScript into logical source
+    files without changing behavior. If extraction is too disruptive,
+    defer it and create clean modules for new features first.
+
+### Deliverables
+
+-   Untouched baseline source.
+-   Verified JSON backup.
+-   Existing-feature regression checklist.
+-   Agreed source layout for new code.
+
+### Exit criteria
+
+-   A backup can be exported and imported.
+-   Existing ideas and nested docs are readable.
+-   No product behavior changes are required to complete this phase.
+
+## Phase 1 --- Data foundation and standalone document service
+
+**Objective:** Add first-class document persistence without changing the
+user-facing workflow yet.
+
+### Tasks
+
+1.  Increment IndexedDB schema version from `1` to `2`.
+2.  Add `documents` and `templates` object stores.
+3.  Add only the indexes required for planned list/filter queries.
+4.  Keep the `ideas` store, key path, indexes, and records intact.
+5.  Implement a shared database module with transaction-aware helpers.
+6.  Implement document model validation and normalization.
+7.  Implement `DocumentRepository` CRUD operations.
+8.  Implement `DocumentService` for business rules, timestamps,
+    duplicate, and delete.
+9.  Implement template repository/service interfaces.
+10. Seed built-in templates idempotently.
+11. Add a diagnostic or development-only database inspection path if
+    useful.
+
+### Suggested API
+
+``` js
+// document-service.js
+export class DocumentService {
+  constructor(repository, templateService) {
+    this.repository = repository;
+    this.templateService = templateService;
+  }
+
+  async createFromTemplate({ title, templateId, metadata = {}, ideaIds = [] }) {
+    const document = await this.templateService.createDocument({
+      title,
+      templateId,
+      metadata,
+      ideaIds
+    });
+
+    return this.repository.create(document);
+  }
+
+  async getById(id) {
+    return this.repository.getById(id);
+  }
+
+  async update(document) {
+    const next = {
+      ...document,
+      updatedAt: new Date().toISOString()
+    };
+
+    return this.repository.update(next);
+  }
+}
+```
+
+This is an illustrative interface, not drop-in code. Align method names
+with the existing code style and ensure repository writes resolve only
+after the IndexedDB transaction completes.
+
+### Deliverables
+
+-   Database v2 schema.
+-   Document and template models.
+-   Repositories and services.
+-   Built-in template seed data.
+-   Automated migration and CRUD tests.
+
+### Exit criteria
+
+-   Existing ideas remain unchanged after upgrade.
+-   New document records can be created, read, updated, and deleted
+    through services.
+-   Built-in template seeding can run repeatedly without overwriting
+    user data.
+-   A failed upgrade does not clear the existing `ideas` store.
+
+## Phase 2 --- Template engine and initial template library
+
+**Objective:** Make document structure data-driven and customizable per
+document.
+
+### Tasks
+
+1.  Define the template JSON schema:
+    -   `id`, `name`, `category`, `description`.
+    -   `version`, `isBuiltIn`.
+    -   Ordered `sections`.
+2.  Define section fields:
+    -   `id`, `title`, `description`, `guidance`.
+    -   `required`, `enabledByDefault`, `order`.
+3.  Implement validation for duplicate section IDs, missing titles,
+    invalid ordering, and malformed values.
+4.  Implement `createDocumentFromTemplate`.
+5.  Copy template sections into the document and create a
+    `templateSnapshot`.
+6.  Add document-level section operations:
+    -   Enable/disable optional section.
+    -   Add custom section.
+    -   Rename section.
+    -   Reorder section.
+    -   Remove optional/custom section.
+7.  Enforce required-section behavior.
+8.  Create the initial built-in templates:
+    -   Technical Paper.
+    -   Research Notes.
+    -   Feasibility Study.
+    -   Technology Comparison.
+    -   Engineering RFC.
+    -   Technical Design Document.
+    -   ADR.
+    -   Engineering Specification.
+    -   SRS.
+    -   Implementation Plan.
+    -   API / Protocol Specification.
+    -   PoC Report.
+9.  Add a template preview before document creation.
+
+### Deliverables
+
+-   Template schema and validation.
+-   Initial template JSON library.
+-   Template-to-document initialization.
+-   Per-document section configuration logic.
+
+### Exit criteria
+
+-   Each initial template creates a document with the expected sections
+    and guidance.
+-   Changing a document's sections does not change the template.
+-   Editing a template does not alter documents already created from it.
+-   Required sections cannot be accidentally removed or disabled without
+    an explicit policy.
+
+## Phase 3 --- Document workspace and writing workflow
+
+**Objective:** Deliver the primary user experience.
+
+### Tasks
+
+1.  Add a Documents destination to the app navigation.
+2.  Build a document list with title, type, status, updated date, and
+    search.
+3.  Add a short create flow:
+    -   Choose template.
+    -   Enter title.
+    -   Optionally link an idea.
+    -   Configure sections.
+    -   Create.
+4.  Build a focused document workspace:
+    -   Section outline/navigation.
+    -   Active section editor.
+    -   Purpose and writing guidance.
+    -   Markdown preview.
+    -   Required/optional indicators.
+5.  Reuse the current Markdown editor/preview interaction where
+    possible.
+6.  Keep the existing nested-doc modal working.
+7.  Implement reliable save behavior:
+    -   Debounced autosave or explicit save with clear state.
+    -   Serialize writes per document.
+    -   Show saved/saving/error state.
+    -   Preserve unsaved in-memory text if persistence fails.
+8.  Add document-level preview assembled from enabled sections in order.
+9.  Add duplicate and delete actions with confirmation.
+
+### UX recommendation
+
+Do not make the user stare at all document sections at once. The primary
+writing view should show one active section, its guidance, and the
+editor. The outline remains available for navigation. On mobile, the
+outline and editor may switch views rather than compete for width.
+
+### Deliverables
+
+-   Documents list.
+-   Template-based creation flow.
+-   Section-focused writing workspace.
+-   Document preview.
+-   Save-state handling.
+
+### Exit criteria
+
+-   A user can create, edit, close, reopen, and delete a standalone
+    document.
+-   Content persists reliably across reloads.
+-   Mobile and desktop layouts remain usable.
+-   Existing Ideas workflows continue to work.
+
+## Phase 4 --- Legacy compatibility, export, and relationships
+
+**Objective:** Connect the old and new models safely and make documents
+portable.
+
+### Tasks
+
+1.  Add "Create standalone copy" to each existing nested idea document.
+2.  Map legacy `title` and `content` into a standalone document.
+3.  Store the source idea ID in `relationships.ideaIds`.
+4.  Keep the original nested doc unchanged.
+5.  Add Markdown export for one document.
+6.  Add a versioned JSON backup format containing:
+    -   `ideas`
+    -   `documents`
+    -   `templates`
+    -   optional `settings`
+7.  Continue accepting existing idea-only JSON imports.
+8.  Add import preview with counts and conflict strategy.
+9.  Add document-to-document relationships.
+10. Add search across title, section content, tags, and linked idea
+    title.
+
+### Deliverables
+
+-   Non-destructive legacy conversion.
+-   Markdown export.
+-   Backup v2 and backward-compatible import.
+-   Basic document relationships and search.
+
+### Exit criteria
+
+-   A legacy nested document can be copied to a standalone document
+    without changing the original.
+-   Markdown export preserves section order and content.
+-   Backup/restore round trip preserves ideas, images, docs, documents,
+    and templates.
+-   Existing backup files remain importable.
+
+## Phase 5 --- Template management and quality-of-life improvements
+
+**Objective:** Let the workspace adapt to the user's own document
+practices.
+
+### Tasks
+
+1.  Add a Templates area.
+2.  Allow users to duplicate built-in templates.
+3.  Add custom template creation/editing.
+4.  Add template import/export as JSON.
+5.  Add template version metadata and safe update behavior.
+6.  Add document status lifecycle: Draft, In Review, Accepted, Archived
+    (adjust labels if needed).
+7.  Add references/source links and lightweight reviewer metadata.
+8.  Add document outline and completeness indicators.
+9.  Consider version snapshots or change history.
+
+### Deliverables
+
+-   Custom template editor.
+-   Template duplication and import/export.
+-   Document lifecycle and metadata enhancements.
+
+### Exit criteria
+
+-   Users can create a custom template without modifying built-ins.
+-   A template can be exported and imported.
+-   Existing documents remain stable when templates evolve.
+
+## Phase 6 --- Optional advanced capabilities
+
+**Objective:** Add capabilities only after the core authoring model is
+proven.
+
+Candidate features: - AI-assisted outline generation from a problem
+statement. - AI section drafting based on user-supplied context. -
+Consistency and completeness review. - Requirements/decision/reference
+extraction. - Citation validation and source tracking. - PDF and DOCX
+export. - Git-friendly folder export. - Optional sync or remote storage.
+
+These are deliberately outside the MVP. AI features should be opt-in and
+should not silently invent project facts or references. A useful design
+is to distinguish user-provided facts, generated suggestions, and
+unresolved questions.
+
+## 4. Suggested implementation order by dependency
+
+``` text
+Backup + regression baseline
+          ↓
+IndexedDB v2 + repositories
+          ↓
+Document/template models
+          ↓
+Template initialization + section operations
+          ↓
+Documents list + creation flow
+          ↓
+Section-focused editor + preview + save
+          ↓
+Legacy copy conversion + Markdown export
+          ↓
+Backup v2 + relationships + search
+          ↓
+Custom template editor + lifecycle
+          ↓
+Optional AI / PDF / DOCX / sync
+```
+
+## 5. Proposed source layout
+
+``` text
+assets/js/
+  app.js
+  core/
+    db.js
+    ids.js
+    validation.js
+  ideas/
+    idea-service.js
+  documents/
+    document-model.js
+    document-repository.js
+    document-service.js
+    document-workspace.js
+    legacy-converter.js
+  templates/
+    template-model.js
+    template-repository.js
+    template-service.js
+    template-editor.js
+  markdown/
+    renderer.js
+    sanitizer.js
+  export/
+    markdown-export.js
+    backup-service.js
+
+templates/
+  research/
+  architecture/
+  engineering/
+  development/
+```
+
+If the app must remain a single HTML file for deployment, keep this as
+the source organization and bundle/build it into one distributable
+artifact. Do not make bundling a prerequisite for Phase 1.
+
+## 6. Test plan and acceptance checklist
+
+### Existing functionality regression
+
+-   [ ] Existing ideas load from IndexedDB.
+-   [ ] Create/edit/delete idea works.
+-   [ ] Images remain attached and visible.
+-   [ ] Existing nested docs can be opened, edited, and saved.
+-   [ ] Search, category/tag filters, and sort still work.
+-   [ ] Light/dark theme preference persists.
+-   [ ] Expanded/compact list preference persists.
+-   [ ] Single, selected, and full JSON exports work.
+-   [ ] Existing JSON import strategies still work.
+
+### New document functionality
+
+-   [ ] Create document from each built-in template.
+-   [ ] Edit title, metadata, section content, and status.
+-   [ ] Add, rename, reorder, enable, and disable sections according to
+    rules.
+-   [ ] Required sections remain protected.
+-   [ ] Save, reload, and reopen without content loss.
+-   [ ] Document preview and Markdown export preserve section order.
+-   [ ] Template edits do not mutate existing documents.
+-   [ ] Duplicate and delete behave correctly.
+-   [ ] Search finds document title and section content.
+
+### Migration and data safety
+
+-   [ ] Upgrade a populated version-1 database to version 2.
+-   [ ] Existing idea IDs and record fields remain unchanged.
+-   [ ] Nested docs remain intact.
+-   [ ] Legacy copy conversion leaves the original untouched.
+-   [ ] Old idea-only JSON backups still import.
+-   [ ] New backup restores ideas, images, nested docs, documents, and
+    templates.
+-   [ ] Duplicate/conflict handling is predictable.
+-   [ ] Failed writes are surfaced and do not falsely report success.
+
+### UX and platform
+
+-   [ ] Test at a narrow phone viewport.
+-   [ ] Test at tablet and desktop widths.
+-   [ ] Test light and dark themes.
+-   [ ] Test long section names and long documents.
+-   [ ] Test empty, partially complete, and fully complete documents.
+-   [ ] Test offline behavior after initial assets have loaded.
+-   [ ] Test multiple tabs and database version-change behavior.
+
+## 7. Risks and mitigations
+
+  -----------------------------------------------------------------------
+  Risk                    Impact                  Mitigation
+  ----------------------- ----------------------- -----------------------
+  Data loss during DB     Critical                Backup, additive
+  upgrade                                         migration, migration
+                                                  tests, no destructive
+                                                  conversion.
+
+  Single-file code        High                    Modularize
+  becomes harder to                               incrementally; do not
+  maintain                                        rewrite all existing
+                                                  features at once.
+
+  Template complexity     Medium                  Ship fixed built-in
+  expands too early                               templates first; add
+                                                  template editor later.
+
+  Autosave race           High                    Debounce and serialize
+  conditions                                      writes per document;
+                                                  test rapid edits.
+
+  Unsafe Markdown         High                    Use a maintained parser
+  rendering                                       and sanitizer.
+
+  Mobile workspace feels  Medium                  One active section at a
+  crowded                                         time, responsive
+                                                  outline/editor
+                                                  navigation.
+
+  Export/import formats   Medium                  Explicit backup version
+  fragment                                        and backward-compatible
+                                                  import adapter.
+  -----------------------------------------------------------------------
+
+## 8. Recommended MVP boundary
+
+The MVP should include: - Existing Ideas experience unchanged. -
+Standalone Documents area. - Built-in template library. - Per-document
+section configuration. - Section-focused Markdown editor and preview. -
+IndexedDB persistence. - Markdown export. - Versioned JSON
+backup/restore. - Non-destructive legacy document copy.
+
+Defer: - Quick Notes as a separate entity. - Custom template editor if
+it threatens MVP timing. - AI generation/review. - PDF/DOCX. - Cloud
+sync and collaboration. - Complex citation management.
+
+## 9. First concrete development sprint
+
+A sensible first sprint is intentionally infrastructure-heavy but
+limited in scope:
+
+1.  Create a protected backup of the current source and live data.
+2.  Add IndexedDB version 2 with `documents` and `templates`.
+3.  Add a small `db.js` abstraction without refactoring all existing
+    idea code.
+4.  Add `document-model.js` and `document-repository.js`.
+5.  Seed one template (Technical Paper) and verify idempotence.
+6.  Add a development-only test path that creates, reads, updates, and
+    deletes a document.
+7.  Verify the existing app still behaves exactly as before.
+
+Do not start by building the full document editor. First prove that the
+new domain model and persistence can coexist safely with the current
+app.
+
+## 10. Definition of done for the overall upgrade
+
+-   Existing user data and idea workflows are preserved.
+-   Documents are independent first-class entities.
+-   Templates are data-driven and safely snapshotted into documents.
+-   Section structure can be configured per document.
+-   Markdown is editable, previewable, and exportable.
+-   Data can be backed up and restored.
+-   Legacy nested docs remain usable and can be copied safely.
+-   The experience is usable on mobile and desktop.
+-   The code has clear logical boundaries, even if the deployment
+    artifact remains a single HTML file.

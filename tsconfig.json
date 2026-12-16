@@ -36,7 +36,8 @@
     "lib/**/*",
     "types.ts",
     "App.tsx",
-    "index.tsx"
+    "index.tsx",
+    "server.ts"
   ],
   "exclude": [
     "node_modules",

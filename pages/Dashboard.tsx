@@ -3,12 +3,25 @@ import { useUser } from '../contexts/UserContext';
 import { StatsCard } from '../components/dashboard/StatsCard';
 import { ContextBanner } from '../components/dashboard/ContextBanner';
 import { TOOLS, PIPELINES } from '../data/tools';
-import { Wrench, Heart, Clock, LayoutGrid, ClipboardCheck, Plus, Settings, ExternalLink, X, Zap, ArrowRight } from 'lucide-react';
+import { Wrench, Heart, Clock, LayoutGrid, ClipboardCheck, Plus, Settings, ExternalLink, X, Zap, ArrowRight, Lightbulb, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { IdeaItem, StructuredDocument } from '../types';
+import { IdeaService, DocumentService } from '../lib/ideaVaultDb';
 
 export const Dashboard: React.FC = () => {
   const { user, updateUser } = useUser();
   const [isCustomizing, setIsCustomizing] = useState(false);
+  const [recentIdeas, setRecentIdeas] = useState<IdeaItem[]>([]);
+  const [recentDocs, setRecentDocs] = useState<StructuredDocument[]>([]);
+
+  useEffect(() => {
+    Promise.all([IdeaService.getAll(), DocumentService.getAll()])
+      .then(([ideas, docs]) => {
+        setRecentIdeas(ideas);
+        setRecentDocs(docs);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const checkContext = async () => {
@@ -172,6 +185,85 @@ export const Dashboard: React.FC = () => {
             </button>
         </div>
       )}
+
+      {/* Projects & Documents Snapshot */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-gray-100 text-gray-800">
+                <Lightbulb size={18} />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">Projects & Ideas</h2>
+                <p className="text-xs text-gray-500 tabular-nums">{recentIdeas.length} tracked locally</p>
+              </div>
+            </div>
+            <Link to="/projects" className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0">
+              Open Workspace &rarr;
+            </Link>
+          </div>
+          {recentIdeas.length > 0 ? (
+            <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+              {recentIdeas.slice(0, 3).map((idea) => (
+                <Link key={idea.id} to={`/projects/${idea.id}`} className="block px-4 py-3 hover:bg-gray-50 transition-colors">
+                  <div className="text-sm font-medium text-gray-900 truncate">{idea.name}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    {idea.status}
+                    <span aria-hidden="true"> · </span>
+                    {idea.category}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="py-6 text-center border border-dashed border-gray-200 rounded-xl">
+              <p className="text-xs text-gray-500 mb-2">No projects or ideas captured yet.</p>
+              <Link to="/projects" className="text-xs font-semibold text-blue-600 hover:underline">
+                Create or Import Ideas
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
+                <FileText size={18} />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">Technical Documents</h2>
+                <p className="text-xs text-gray-500 tabular-nums">{recentDocs.length} RFCs, ADRs & PoC reports</p>
+              </div>
+            </div>
+            <Link to="/documents" className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0">
+              Open Documents &rarr;
+            </Link>
+          </div>
+          {recentDocs.length > 0 ? (
+            <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+              {recentDocs.slice(0, 3).map((doc) => (
+                <Link key={doc.id} to={`/documents/${doc.id}`} className="block px-4 py-3 hover:bg-gray-50 transition-colors">
+                  <div className="text-sm font-medium text-gray-900 truncate">{doc.title}</div>
+                  <div className="text-xs text-gray-500 mt-0.5 capitalize">
+                    {doc.templateSnapshot.name}
+                    <span aria-hidden="true"> · </span>
+                    {doc.status}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="py-6 text-center border border-dashed border-gray-200 rounded-xl">
+              <p className="text-xs text-gray-500 mb-2">No technical documents created yet.</p>
+              <Link to="/documents" className="text-xs font-semibold text-blue-600 hover:underline">
+                Browse 12 Templates
+              </Link>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Pipelines Section */}
       <section>

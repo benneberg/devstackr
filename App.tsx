@@ -5,9 +5,12 @@ import { Dashboard } from './pages/Dashboard';
 import { ToolCatalog } from './pages/ToolCatalog';
 import { ToolDetail } from './pages/ToolDetail';
 import { PipelineBuilder } from './pages/PipelineBuilder';
+import { Projects } from './pages/Projects';
+import { Documents } from './pages/Documents';
+import { DocumentEditor } from './pages/DocumentEditor';
 import { Login } from './pages/Login';
 import { ToolboxPanel } from './components/toolbox/ToolboxPanel';
-import { Terminal, Layout, Search, Settings, LogOut, Box, Menu, X, Code2, Zap } from 'lucide-react';
+import { Layout, Search, LogOut, Box, Menu, Code2, Zap, Lightbulb, FileText } from 'lucide-react';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useUser();
@@ -23,18 +26,18 @@ const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isToolboxOpen, setToolboxOpen] = useState(false);
 
   const NavItem = ({ to, icon: Icon, label }: { to: string; icon: any; label: string }) => {
-    const isActive = location.pathname === to;
+    const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
     return (
       <Link 
         to={to} 
         onClick={() => setSidebarOpen(false)}
-        className={`flex items-center gap-3 px-5 py-3 rounded-xl transition-all text-sm font-medium ${
+        className={`flex items-center gap-3 px-5 py-3 rounded-xl transition-all text-sm font-medium whitespace-nowrap shrink-0 ${
           isActive 
             ? 'bg-white/10 text-white shadow-sm' 
             : 'text-gray-400 hover:bg-white/5 hover:text-white'
         }`}
       >
-        <Icon size={18} className={isActive ? 'text-white' : 'text-gray-500'} />
+        <Icon size={18} className={isActive ? 'text-white shrink-0' : 'text-gray-500 shrink-0'} />
         <span>{label}</span>
       </Link>
     );
@@ -61,15 +64,17 @@ const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         
         <nav className="flex-1 px-4 space-y-1.5 mt-4">
           <NavItem to="/" icon={Layout} label="Dashboard" />
+          <NavItem to="/projects" icon={Lightbulb} label="Projects" />
+          <NavItem to="/documents" icon={FileText} label="Documents" />
           <NavItem to="/tools" icon={Search} label="All Tools" />
           <NavItem to="/pipelines" icon={Zap} label="Pipelines" />
           
           <div className="pt-8 pb-3 px-5 text-[10px] font-bold text-gray-600 uppercase tracking-[0.2em]">Workspace</div>
           <button 
              onClick={() => { setToolboxOpen(true); setSidebarOpen(false); }}
-             className="w-full flex items-center gap-3 px-5 py-3 rounded-xl text-gray-400 hover:bg-white/5 hover:text-white transition-all text-left text-sm font-medium group"
+             className="w-full flex items-center gap-3 px-5 py-3 rounded-xl text-gray-400 hover:bg-white/5 hover:text-white transition-all text-left text-sm font-medium group whitespace-nowrap shrink-0"
           >
-             <Box size={18} className="group-hover:scale-110 transition-transform" />
+             <Box size={18} className="group-hover:scale-110 transition-transform shrink-0" />
              <span>Worksets</span>
           </button>
         </nav>
@@ -136,6 +141,10 @@ const AppContent: React.FC = () => {
           <LayoutShell>
              <Routes>
                <Route path="/" element={<Dashboard />} />
+               <Route path="/projects" element={<Projects />} />
+               <Route path="/projects/:id" element={<Projects />} />
+               <Route path="/documents" element={<Documents />} />
+               <Route path="/documents/:id" element={<DocumentEditor />} />
                <Route path="/tools" element={<ToolCatalog />} />
                <Route path="/tools/:id" element={<ToolDetail />} />
                <Route path="/pipelines" element={<PipelineBuilder />} />

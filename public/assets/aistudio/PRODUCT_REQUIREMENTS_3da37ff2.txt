@@ -1,0 +1,383 @@
+# IdeaVault 2.0 --- Product Requirements Document
+
+**Status:** Proposed\
+**Version:** 0.1\
+**Date:** 2026-12-13\
+**Product direction:** Evolve the existing IdeaVault application into a
+local-first idea, project, and technical-document workspace.
+
+## 1. Executive summary
+
+IdeaVault already provides a useful local-first foundation for capturing
+ideas and project context. The next version should extend that
+foundation with a first-class technical-document system: reusable
+document templates, configurable section structures, focused writing
+workflows, and portable exports.
+
+The product should not become a generic word processor. Its purpose is
+to help a developer or technical practitioner move from an idea or
+engineering question to a well-structured, reviewable technical artifact
+without having to invent the document structure each time.
+
+The recommended approach is an evolutionary upgrade of the current
+single-page application, not a rewrite. Preserve existing idea records,
+visual identity, and local data. Introduce standalone documents as a new
+domain entity while retaining the ability to associate documents with
+ideas/projects.
+
+## 2. Product vision
+
+**One local workspace for ideas, projects, and the technical thinking
+that turns them into real systems.**
+
+IdeaVault should make it easy to: - Capture and organize ideas and
+projects. - Create technical documents from purpose-built templates. -
+Adapt a template to the actual problem instead of forcing the problem
+into a rigid format. - Write section by section with clear purpose and
+guidance. - Keep documents connected to related ideas and projects. -
+Export work in portable, human-readable formats.
+
+## 3. Current product baseline
+
+The reviewed application is a single HTML document titled **IdeaVault
+--- Project & Idea Manager**. It uses Tailwind CSS from a CDN, custom
+CSS, and a large inline JavaScript application layer.
+
+Observed existing capabilities: - Ideas/projects with name, status,
+category, short description, notes, tags, links, images, and nested
+Markdown documents. - IndexedDB database `IdeaVaultDB`, currently at
+version 1, with an `ideas` object store. - A small IndexedDB wrapper
+with `getAll`, `put`, `delete`, `bulkDelete`, and `clearAll`. - A
+mobile-oriented interface, search/filtering, expanded/compact list
+modes, light/dark theme, modals, and toast notifications. - JSON
+import/export, including single, selected, and all-idea export. - A
+technical-document modal with Markdown editing and preview. Existing
+nested documents use a title and Markdown content and are stored in an
+idea's `docs` array.
+
+This is a strong foundation. The main product limitation is the document
+model: documents currently behave as attachments to ideas rather than
+independent, structured records with their own lifecycle, template
+configuration, metadata, and relationships.
+
+## 4. Goals
+
+### 4.1 Primary goals
+
+1.  **First-class documents:** Users can create and manage technical
+    documents independently of an idea record.
+2.  **Reusable templates:** Users can start from a document type such as
+    RFC, technical design, feasibility study, ADR, or implementation
+    plan.
+3.  **Configurable structure:** Users can enable, disable, add, rename,
+    and reorder sections.
+4.  **Focused writing:** The interface guides the user through one
+    section at a time while retaining an overview of the document.
+5.  **Markdown-first authoring:** Content remains plain Markdown for
+    portability and future Git-friendly workflows.
+6.  **Local-first persistence:** Documents, templates, and settings are
+    stored locally in IndexedDB.
+7.  **Safe evolution:** Existing ideas, images, nested docs,
+    import/export, and theme preferences continue to work.
+8.  **Portable data:** Users can export individual documents and
+    complete backups without depending on a server.
+
+### 4.2 Secondary goals
+
+-   Link documents to one or more ideas/projects and related documents.
+-   Provide document status and lightweight review metadata.
+-   Support custom templates.
+-   Add references and source links.
+-   Add version history or snapshots after the core workflow is stable.
+-   Leave a clean integration point for optional AI-assisted drafting
+    and review.
+
+## 5. Non-goals for the initial release
+
+-   Real-time multi-user collaboration.
+-   Cloud synchronization or accounts.
+-   A full rich-text word processor.
+-   A mandatory AI writing assistant.
+-   Complex citation-management integrations.
+-   PDF/DOCX export in the first implementation phase.
+-   A server-side backend or framework migration.
+-   A full rewrite of the existing ideas experience.
+
+## 6. Target users and primary jobs
+
+### Primary user
+
+A developer, technical consultant, architect, or independent builder who
+needs to capture and develop technical thinking across multiple
+projects.
+
+### Jobs to be done
+
+-   "I have an idea and want to capture it without losing important
+    context."
+-   "I need to write an RFC or design proposal and want a good starting
+    structure."
+-   "I want to compare technologies or evaluate feasibility in a
+    consistent way."
+-   "I need to record why an architectural decision was made."
+-   "I want a document to evolve independently while remaining connected
+    to its project."
+-   "I want to export my work as Markdown and keep ownership of the
+    files."
+
+## 7. Information architecture
+
+Recommended top-level areas:
+
+1.  **Ideas** --- preserve the existing idea/project list and detail
+    experience.
+2.  **Documents** --- standalone technical documents, searchable and
+    filterable.
+3.  **Quick Notes** --- optional lightweight capture area; may be
+    deferred until the core document workflow is validated.
+4.  **Templates** --- browse, create, and edit document templates.
+
+Do not force all existing idea notes into the document system. Keep idea
+notes as idea-level notes unless the user explicitly promotes or
+converts them.
+
+## 8. Document types for the initial template library
+
+The first library should be useful but not overwhelming. Ship the
+following templates:
+
+  -----------------------------------------------------------------------
+  Template                            Primary purpose
+  ----------------------------------- -----------------------------------
+  Technical Paper                     Explain a technical subject,
+                                      investigation, or proposal in a
+                                      coherent paper format.
+
+  Research Notes                      Capture findings, observations,
+                                      hypotheses, and open questions.
+
+  Feasibility Study                   Evaluate whether a proposed
+                                      solution is technically and
+                                      practically viable.
+
+  Technology Comparison               Compare alternatives against
+                                      explicit criteria and constraints.
+
+  Engineering RFC                     Propose a change and invite
+                                      structured review.
+
+  Technical Design Document           Describe a system or component
+                                      design before implementation.
+
+  Architecture Decision Record (ADR)  Record one significant decision,
+                                      its context, and consequences.
+
+  Engineering Specification           Define detailed behavior,
+                                      interfaces, constraints, and
+                                      acceptance criteria.
+
+  Software Requirements Specification Capture functional and
+  (SRS)                               non-functional requirements.
+
+  Implementation Plan                 Break an accepted design into
+                                      ordered delivery steps.
+
+  API / Protocol Specification        Define endpoints, messages,
+                                      schemas, errors, and compatibility.
+
+  Proof of Concept Report             Record a prototype's purpose,
+                                      method, results, limitations, and
+                                      recommendation.
+  -----------------------------------------------------------------------
+
+Templates should be JSON data, not hard-coded editor logic.
+
+## 9. Functional requirements
+
+Priority levels: **P0** = required for first usable release; **P1** =
+important follow-up; **P2** = later enhancement.
+
+### 9.1 Document management
+
+-   **DOC-001 (P0):** Create a standalone document.
+-   **DOC-002 (P0):** Edit title, document type, status, and metadata.
+-   **DOC-003 (P0):** Save and reopen documents from IndexedDB.
+-   **DOC-004 (P0):** Duplicate a document.
+-   **DOC-005 (P0):** Delete a document with confirmation.
+-   **DOC-006 (P0):** Search documents by title and content.
+-   **DOC-007 (P1):** Filter by type, status, and updated date.
+-   **DOC-008 (P1):** Associate a document with an idea/project.
+-   **DOC-009 (P1):** Associate documents with related documents.
+
+### 9.2 Templates
+
+-   **TPL-001 (P0):** Create a document from a built-in template.
+-   **TPL-002 (P0):** Each template defines ordered sections with
+    purpose and writing guidance.
+-   **TPL-003 (P0):** A user can enable or disable optional sections for
+    a document.
+-   **TPL-004 (P0):** A user can add a custom section to a document.
+-   **TPL-005 (P0):** A user can rename and reorder document sections.
+-   **TPL-006 (P1):** Create and edit custom templates.
+-   **TPL-007 (P1):** Duplicate a template.
+-   **TPL-008 (P1):** Template changes do not retroactively alter
+    existing documents.
+-   **TPL-009 (P2):** Template versioning and migration tools.
+
+### 9.3 Writing experience
+
+-   **WRITE-001 (P0):** Write section content as Markdown.
+-   **WRITE-002 (P0):** Provide a Markdown preview.
+-   **WRITE-003 (P0):** Provide section navigation and a clear
+    active-section state.
+-   **WRITE-004 (P0):** Autosave or reliably save edits without losing
+    content.
+-   **WRITE-005 (P0):** Show section purpose and guidance without mixing
+    it into exported content.
+-   **WRITE-006 (P1):** Provide document-level preview/outline.
+-   **WRITE-007 (P1):** Indicate empty, optional, and required sections.
+-   **WRITE-008 (P2):** Add optional AI-assisted drafting, critique, and
+    completeness checks.
+
+### 9.4 Data portability
+
+-   **DATA-001 (P0):** Export one document as Markdown.
+-   **DATA-002 (P0):** Export/import a versioned JSON backup containing
+    ideas, documents, templates, and settings.
+-   **DATA-003 (P0):** Existing idea-only JSON import/export remains
+    supported.
+-   **DATA-004 (P1):** Export a document bundle with metadata and linked
+    assets.
+-   **DATA-005 (P2):** PDF and DOCX export.
+
+### 9.5 Compatibility and safety
+
+-   **SAFE-001 (P0):** Existing idea records must remain readable and
+    editable.
+-   **SAFE-002 (P0):** Existing nested `docs` arrays must remain intact
+    during the initial rollout.
+-   **SAFE-003 (P0):** Database upgrades must be additive and
+    transactional where possible.
+-   **SAFE-004 (P0):** A backup must be available before migration.
+-   **SAFE-005 (P0):** Failed migration must not silently delete or
+    overwrite existing data.
+-   **SAFE-006 (P1):** Provide an explicit, reversible legacy-document
+    conversion workflow.
+
+## 10. Core user journeys
+
+### Journey A --- Create an RFC
+
+1.  Open Documents.
+2.  Choose New Document.
+3.  Select Engineering RFC.
+4.  Enter title and optional project relationship.
+5.  Review the proposed section structure.
+6.  Enable, disable, add, or reorder sections.
+7.  Start writing in the first section.
+8.  Move through sections using the document outline.
+9.  Preview the assembled document.
+10. Export as Markdown.
+
+### Journey B --- Create a custom technical paper structure
+
+1.  Open Templates.
+2.  Duplicate Technical Paper.
+3.  Rename the template.
+4.  Add or remove sections and adjust guidance.
+5.  Save as a custom template.
+6.  Create a new document using the custom template.
+
+### Journey C --- Convert an existing nested document
+
+1.  Open an idea/project.
+2.  Select one of its existing technical documents.
+3.  Choose "Create standalone copy" (or an explicit move action only if
+    later supported).
+4.  The new document receives the existing title and Markdown content.
+5.  The original nested document remains untouched.
+6.  Optionally associate the new document with its source idea.
+
+## 11. UX principles
+
+-   Keep the existing warm editorial visual language and light/dark
+    themes.
+-   Keep the interface mobile-first and responsive.
+-   Avoid exposing every configuration option at once.
+-   Use progressive disclosure: basic creation first, structure
+    configuration second, advanced metadata when needed.
+-   The writing workspace should emphasize the current section, not
+    display every editing control simultaneously.
+-   Make the document's progress and structure visible without turning
+    it into a rigid wizard.
+-   Preserve the existing app's compact, tactile interaction patterns
+    where they remain useful.
+
+## 12. Data and content principles
+
+-   Markdown is the canonical authoring format.
+-   Section guidance and template descriptions are metadata, not
+    document body content.
+-   A document stores its own section configuration and a snapshot of
+    the template structure used to create it.
+-   A template edit affects future documents, not existing documents.
+-   Unknown or unsupported fields should be preserved during import
+    where practical.
+-   IDs must be stable and generated independently of display titles.
+-   Timestamps should use ISO 8601 strings consistently in new entities.
+
+## 13. Success criteria
+
+The first usable release is successful when:
+
+1.  A user can create, edit, close, reopen, and export a standalone
+    document.
+2.  At least the initial template set can create documents with
+    meaningful section guidance.
+3.  A user can customize section order and enabled state without
+    changing the source template.
+4.  Existing IdeaVault data remains available and existing idea
+    workflows still work.
+5.  A legacy nested document can be copied into a standalone document
+    without data loss.
+6.  A full backup can be exported and restored in a clean browser
+    profile.
+7.  The app remains usable on a phone-sized viewport.
+
+## 14. Risks and mitigations
+
+  -----------------------------------------------------------------------
+  Risk                                Mitigation
+  ----------------------------------- -----------------------------------
+  Existing data is damaged by schema  Additive IndexedDB migration,
+  changes                             pre-migration backup, migration
+                                      tests.
+
+  Feature scope overwhelms the        Deliver in phases; keep quick
+  existing app                        notes, AI, and rich export out of
+                                      P0.
+
+  Template changes corrupt documents  Snapshot template structure into
+                                      each new document.
+
+  Large single-file code becomes      Introduce logical modules
+  harder to maintain                  incrementally; preserve a simple
+                                      deployable build.
+
+  Markdown preview introduces unsafe  Use a maintained parser and
+  HTML                                sanitize rendered HTML before
+                                      insertion.
+
+  Mobile editor becomes cluttered     Section-focused editing and
+                                      progressive disclosure.
+  -----------------------------------------------------------------------
+
+## 15. Release definition
+
+**MVP:** First-class documents, built-in templates, section
+configuration, Markdown writing/preview, IndexedDB persistence, Markdown
+export, versioned JSON backup, and legacy compatibility.
+
+**Post-MVP:** Custom template editor, document relationships,
+references, snapshots/version history, richer export, and optional AI
+assistance.

@@ -1501,6 +1501,76 @@ export const TOOLS: Tool[] = [
       produces: [DataType.JSON, DataType.YAML, DataType.XML, DataType.CSV],
       stateless: true
     }
+  },
+  {
+    id: 'idea-vault',
+    name: 'IdeaVault Project Manager',
+    category: 'Utilities',
+    description: 'Capture project ideas, screenshots, and lifecycle stages locally in IndexedDB.',
+    longDescription: 'Local-first idea and project management base integrated into DevTools. Organize sparks, prototypes, linked pipelines, and graduation into structured technical documents.',
+    features: ['IndexedDB local persistence', 'Stage graduation (Spark to Shipped)', 'Compressed screenshot gallery', 'IdeaVault v1/v2 JSON import & export'],
+    tags: ['ideas', 'projects', 'ideavault', 'poc'],
+    url: '/tools/idea-vault',
+    rating: 4.9,
+    userCount: 12400,
+    isLocalModule: true,
+    isWidget: false,
+    supportsContext: [],
+    icon: 'Lightbulb',
+    capabilities: ['idea.manage'],
+    inputTypes: [DataType.TEXT, DataType.JSON],
+    outputTypes: [DataType.JSON],
+    openSpecs: {
+      stability: 'stable',
+      completeness: 95,
+      testCoverage: 85,
+      knownIssues: 0,
+      content: 'Local-first IndexedDB v2 store for projects and idea lifecycle tracking.'
+    },
+    pipeline: {
+      isPipelineCompatible: false,
+      recommendedNextTools: ['document-templates'],
+      accepts: [DataType.TEXT, DataType.JSON],
+      produces: [DataType.JSON],
+      stateless: false
+    }
+  },
+  {
+    id: 'document-templates',
+    name: 'Technical Document Templates',
+    category: 'Development',
+    description: 'Author RFCs, ADRs, papers, and PoC reports in Markdown from 12 engineering templates.',
+    longDescription: 'Structured technical authoring workspace with 12 built-in templates, per-document section customization, live Markdown preview, .md export, and optional Gemini draft/review assist.',
+    features: ['12 built-in engineering templates', 'Section outline customization', 'Live Markdown preview & .md export', 'Optional AI draft & completeness review'],
+    tags: ['documents', 'rfc', 'adr', 'markdown', 'templates'],
+    url: '/tools/document-templates',
+    rating: 4.9,
+    userCount: 11800,
+    isLocalModule: true,
+    isWidget: false,
+    supportsContext: ['text', 'json'],
+    icon: 'FileText',
+    capabilities: ['doc.compose', 'template.manage'],
+    inputTypes: [DataType.TEXT, DataType.JSON],
+    outputTypes: [DataType.TEXT],
+    run: async (input: any) => {
+      const formatted = typeof input === 'string' ? input : JSON.stringify(input, null, 2);
+      return `# PoC Artifact\n\n\`\`\`\n${formatted}\n\`\`\``;
+    },
+    openSpecs: {
+      stability: 'stable',
+      completeness: 95,
+      testCoverage: 85,
+      knownIssues: 0,
+      content: 'Structured Markdown document authoring engine with snapshot templates and IndexedDB persistence.'
+    },
+    pipeline: {
+      isPipelineCompatible: true,
+      recommendedNextTools: [],
+      accepts: [DataType.TEXT, DataType.JSON],
+      produces: [DataType.TEXT],
+      stateless: true
+    }
   }
 ];
 

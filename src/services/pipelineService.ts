@@ -1,28 +1,6 @@
-import { GoogleGenAI } from "@google/genai";
 import { Tool, getToolReadiness, Capability } from "../../types";
 import { capabilityRegistry, capabilityMatcher } from "./capabilityService";
 import { CertificationSystem } from "./certificationService";
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
-const SYSTEM_PROMPT = `
-You are a pipeline planner.
-
-Convert user requests into a list of atomic capabilities.
-
-Rules:
-- Use only known capability names
-- Be minimal (no redundant steps)
-- Output JSON only
-
-Available capabilities:
-{{CAPABILITIES}}
-
-Example:
-Input: "Extract emails from CSV and validate JSON"
-Output:
-["csv.parse", "regex.extract", "json.validate"]
-`;
 
 export interface PipelineStep {
   tool: Tool;
@@ -40,25 +18,31 @@ export interface PipelinePlan {
 
 export class PipelinePlanner {
   /**
-   * Decomposes user intent into a sequence of capabilities using LLM.
+   * Decomposes user intent into a sequence of capabilities via server-side Gemini endpoint.
    */
   public static async parseIntentToCapabilities(prompt: string): Promise<Capability[]> {
     const allCapabilities = capabilityRegistry.getAllCapabilities();
-    
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: SYSTEM_PROMPT.replace("{{CAPABILITIES}}", allCapabilities.join(", ")) + `\nUser: ${prompt}`,
-      config: {
-        temperature: 0,
-        responseMimeType: "application/json"
-      }
+
+    const response = await fetch("/api/gemini/pipeline", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "decompose",
+        prompt,
+        capabilities: allCapabilities,
+      }),
     });
 
-    try {
-      return JSON.parse(response.text) as Capability[];
-    } catch {
-      throw new Error("Invalid LLM response format");
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.error || "Failed to generate pipeline capabilities.");
     }
+
+    if (!Array.isArray(data?.capabilities)) {
+      throw new Error("Invalid AI response format");
+    }
+
+    return data.capabilities as Capability[];
   }
 
   /**
@@ -177,29 +161,24 @@ export class PipelinePlanner {
   }
 
   /**
-   * LLM Feedback Loop for failures.
+   * AI Feedback Loop for pipeline failures via server-side Gemini endpoint.
    */
-  public static async feedbackLoop(error: any, context: any) {
-    const prompt = `
-Pipeline failed.
-
-Error:
-${error}
-
-Context:
-${JSON.stringify(context)}
-
-Suggest:
-1. Fix
-2. Alternative pipeline
-`;
-
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: prompt,
-      config: { temperature: 0.7 }
+  public static async feedbackLoop(error: any, context: any): Promise<string> {
+    const response = await fetch("/api/gemini/pipeline", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "feedback",
+        error: error instanceof Error ? error.message : String(error),
+        context,
+      }),
     });
 
-    return response.text;
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.error || "Failed to retrieve pipeline diagnostics.");
+    }
+
+    return data?.suggestion || "";
   }
 }

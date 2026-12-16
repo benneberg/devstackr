@@ -68,7 +68,10 @@ export type Capability =
   | "schema.transform"
   | "stream.process"
   | "uuid.generate"
-  | "color.pick";
+  | "color.pick"
+  | "idea.manage"
+  | "doc.compose"
+  | "template.manage";
 
 export type CertificationStatus =
   | "draft"
@@ -287,3 +290,126 @@ export function getToolReadiness(tool: Tool) {
     testCoverage
   };
 }
+
+export type IdeaStage = 'Spark' | 'Prototyping' | 'Building' | 'Shipped' | 'Archived';
+
+export interface IdeaCustomLink {
+  label: string;
+  url: string;
+}
+
+export interface IdeaImage {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+export interface IdeaLegacyDoc {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt?: number;
+}
+
+export interface IdeaItem {
+  id: string;
+  name: string;
+  status: IdeaStage | string;
+  category: string;
+  shortDescription: string;
+  notes: string;
+  tags: string[];
+  githubUrl: string;
+  demoUrl: string;
+  customLinks: IdeaCustomLink[];
+  images: IdeaImage[];
+  docs: IdeaLegacyDoc[];
+  linkedPipelineIds?: string[];
+  linkedWorksetIds?: string[];
+  linkedDocumentIds?: string[];
+  createdAt: number;
+  updatedAt: number;
+  [key: string]: unknown;
+}
+
+export type DocumentStatus = 'draft' | 'in-review' | 'accepted' | 'archived';
+
+export interface TemplateSection {
+  id: string;
+  title: string;
+  description: string;
+  guidance: string;
+  required: boolean;
+  enabledByDefault: boolean;
+  order: number;
+}
+
+export interface DocumentTemplate {
+  id: string;
+  schemaVersion: number;
+  version: number;
+  name: string;
+  category: 'research' | 'architecture' | 'engineering' | 'development' | string;
+  description: string;
+  isBuiltIn: boolean;
+  sections: TemplateSection[];
+  createdAt: string;
+  updatedAt: string;
+  [key: string]: unknown;
+}
+
+export interface DocumentSection {
+  id: string;
+  title: string;
+  description: string;
+  guidance: string;
+  required: boolean;
+  enabled: boolean;
+  order: number;
+  content: string;
+  isCustom?: boolean;
+}
+
+export interface DocumentMetadata {
+  summary: string;
+  author: string;
+  createdFor: string;
+  tags: string[];
+  reviewers: string[];
+  references: string[];
+}
+
+export interface StructuredDocument {
+  id: string;
+  schemaVersion: number;
+  title: string;
+  type: string;
+  status: DocumentStatus;
+  templateId: string;
+  templateVersion: number;
+  templateSnapshot: {
+    name: string;
+    sections: TemplateSection[];
+  };
+  metadata: DocumentMetadata;
+  sections: DocumentSection[];
+  relationships: {
+    ideaIds: string[];
+    documentIds: string[];
+    pipelineIds?: string[];
+  };
+  createdAt: string;
+  updatedAt: string;
+  [key: string]: unknown;
+}
+
+export interface BackupBundleV2 {
+  app: 'IdeaVault';
+  backupVersion: 2;
+  exportedAt: string;
+  ideas: IdeaItem[];
+  documents: StructuredDocument[];
+  templates: DocumentTemplate[];
+  settings?: Record<string, unknown>;
+}
+

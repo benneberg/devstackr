@@ -5,6 +5,7 @@ import { Pipeline, PipelineStep, PipelineContext, Tool, getToolReadiness } from 
 import { runPipeline, validatePipeline } from '../lib/pipelineService';
 import { PipelinePlanner } from '../src/services/pipelineService';
 import { CertificationSystem } from '../src/services/certificationService';
+import { DocumentService, TemplateService } from '../lib/ideaVaultDb';
 import { 
   Play, 
   ChevronRight, 
@@ -24,7 +25,8 @@ import {
   Clock,
   Info,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  FileText
 } from 'lucide-react';
 
 export const PipelineBuilder: React.FC = () => {
@@ -44,6 +46,8 @@ export const PipelineBuilder: React.FC = () => {
   const [diffStepId, setDiffStepId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [isExportingPoc, setIsExportingPoc] = useState(false);
 
   const categories = ['All', ...Array.from(new Set(TOOLS.map(t => t.category)))];
 
@@ -245,7 +249,49 @@ export const PipelineBuilder: React.FC = () => {
     }
     
     localStorage.setItem('custom_pipelines', JSON.stringify(savedPipelines));
-    alert("Pipeline saved locally!");
+    setSaveNotice('Saved locally');
+    window.setTimeout(() => setSaveNotice(null), 2500);
+  };
+
+  const handleCreatePocReport = async () => {
+    if (!pipeline || !context) return;
+    setIsExportingPoc(true);
+    try {
+      const templates = await TemplateService.getAll();
+      const pocTemplate = templates.find((t) => t.id === 'poc-report') || templates[0];
+      if (!pocTemplate) return;
+
+      const stepListMd = pipeline.steps
+        .map((s, idx) => `${idx + 1}. **${s.title || s.toolId}** (\`${s.toolId}\`)`)
+        .join('\n');
+
+      const resultsMd = pipeline.steps
+        .map((s, idx) => {
+          const out = context.stepOutputs[s.id];
+          if (out === undefined) return '';
+          const duration = context.stepMetrics[s.id]?.duration;
+          const formatted = typeof out === 'string' ? out : JSON.stringify(out, null, 2);
+          return `### Step ${idx + 1}: ${s.title || s.toolId}${duration !== undefined ? ` (${duration}ms)` : ''}\n\n\`\`\`\n${formatted}\n\`\`\``;
+        })
+        .filter(Boolean)
+        .join('\n\n');
+
+      const created = await DocumentService.createFromTemplate({
+        template: pocTemplate,
+        title: `${pipeline.name} — PoC Report`,
+        pipelineIds: [pipeline.id],
+        initialContentBySection: {
+          hypothesis: `Validate pipeline "${pipeline.name}" (${pipeline.description || 'custom DevTools workflow'}).`,
+          setup: `Executed in DevTools Pipeline Builder:\n\n${stepListMd}\n\n**Initial Input:**\n\`\`\`\n${initialInput || '[Empty]'}\n\`\`\``,
+          results: resultsMd || 'No step outputs captured.',
+        },
+      });
+      navigate(`/documents/${created.id}`);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to create PoC report.');
+    } finally {
+      setIsExportingPoc(false);
+    }
   };
 
   if (!pipeline) return null;
@@ -274,6 +320,11 @@ export const PipelineBuilder: React.FC = () => {
                <AlertCircle size={14} />
                {validation.errors.length} Issues
              </div>
+           )}
+           {saveNotice && (
+             <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+               {saveNotice}
+             </span>
            )}
            <button 
              id="pipeline-save-button"
@@ -605,17 +656,27 @@ export const PipelineBuilder: React.FC = () => {
                 <CheckCircle2 size={18} className="text-green-600" /> Execution Output
               </h3>
               {context && (
-                <button 
-                  id="pipeline-copy-output-button"
-                  onClick={() => {
-                    const lastStep = pipeline.steps[pipeline.steps.length - 1];
-                    const output = context.stepOutputs[lastStep.id];
-                    navigator.clipboard.writeText(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
-                  }}
-                  className="text-xs text-blue-600 hover:underline font-bold flex items-center gap-1"
-                >
-                  <Copy size={12} /> Copy Final
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    id="pipeline-save-poc-report-button"
+                    onClick={handleCreatePocReport}
+                    disabled={isExportingPoc}
+                    className="text-xs text-gray-700 hover:text-gray-900 font-semibold flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <FileText size={12} /> {isExportingPoc ? 'Creating...' : 'Save to PoC Report'}
+                  </button>
+                  <button 
+                    id="pipeline-copy-output-button"
+                    onClick={() => {
+                      const lastStep = pipeline.steps[pipeline.steps.length - 1];
+                      const output = context.stepOutputs[lastStep.id];
+                      navigator.clipboard.writeText(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
+                    }}
+                    className="text-xs text-blue-600 hover:underline font-bold flex items-center gap-1"
+                  >
+                    <Copy size={12} /> Copy Final
+                  </button>
+                </div>
               )}
             </div>
             

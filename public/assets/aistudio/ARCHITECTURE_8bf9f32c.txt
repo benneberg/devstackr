@@ -1,0 +1,546 @@
+# IdeaVault 2.0 --- Architecture
+
+**Status:** Proposed\
+**Version:** 0.1\
+**Date:** 2026-12-13\
+**Architecture decision:** Evolve the existing single-page application
+and IndexedDB database; do not rewrite the product or introduce a
+framework as a prerequisite.
+
+## 1. Architectural objectives
+
+1.  Preserve the current IdeaVault user experience and existing data.
+2.  Add standalone technical documents without making them dependent on
+    idea records.
+3.  Keep the application local-first and usable without an application
+    backend.
+4.  Separate document content, template definitions, persistence, and UI
+    behavior.
+5.  Keep Markdown portable and the data model exportable.
+6.  Make future features possible without implementing them prematurely.
+
+## 2. Current implementation observations
+
+The reviewed source is a single HTML file with inline CSS and a large
+inline JavaScript application layer.
+
+### Existing stack and structure
+
+-   HTML document with Tailwind CSS loaded from
+    `https://cdn.tailwindcss.com`.
+-   Custom CSS for the warm ivory / obsidian themes, glass-like
+    controls, typography, and Markdown preview.
+-   Inline JavaScript for state, UI rendering, IndexedDB, CRUD,
+    import/export, modal handling, and Markdown editing.
+-   IndexedDB database name: `IdeaVaultDB`.
+-   Current IndexedDB schema version: `1`.
+-   Current object store: `ideas`, key path `id`, with `updatedAt` and
+    `category` indexes.
+-   Idea records contain fields including `name`, `status`, `category`,
+    `shortDescription`, `notes`, `tags`, links, `images`, `docs`,
+    `createdAt`, and `updatedAt`.
+-   Nested technical documents are represented as objects in an idea's
+    `docs` array. The editor uses a title and Markdown `content`.
+-   JSON export currently emits an IdeaVault bundle with `app`,
+    `version`, `exportedAt`, `count`, and `ideas`. Import accepts
+    arrays, an object containing `ideas`, or a single idea-like object.
+
+### Architectural assessment
+
+The existing IndexedDB-backed model is worth preserving. The principal
+structural constraint is that the current document concept is nested
+inside an idea record. This makes it difficult to search, manage,
+template, version, or relate documents independently.
+
+The safest path is additive: - Keep the `ideas` store and its existing
+record shape. - Add new stores for standalone documents and templates. -
+Introduce repository/service modules for the new entities. - Keep
+compatibility adapters for old nested docs and old backup formats. -
+Refactor existing inline code only as needed, in small, testable slices.
+
+## 3. Recommended high-level architecture
+
+``` text
+┌──────────────────────────────────────────────────────────┐
+│                       UI / Views                          │
+│ Ideas | Documents | Templates | Document Workspace        │
+└──────────────────────────────┬───────────────────────────┘
+                               │
+┌──────────────────────────────▼───────────────────────────┐
+│                   Application Services                    │
+│ IdeaService | DocumentService | TemplateService            │
+│ ImportExportService | MigrationService | SearchService     │
+└──────────────────────────────┬───────────────────────────┘
+                               │
+┌──────────────────────────────▼───────────────────────────┐
+│                    Domain / Models                        │
+│ Idea | Document | DocumentSection | Template | Metadata   │
+│ Validation | IDs | timestamps | schema versions           │
+└──────────────────────────────┬───────────────────────────┘
+                               │
+┌──────────────────────────────▼───────────────────────────┐
+│                 Persistence / IndexedDB                   │
+│ ideas | documents | templates | settings (optional)       │
+└──────────────────────────────────────────────────────────┘
+
+Cross-cutting: Markdown renderer + sanitizer, export adapters,
+backup/restore, error handling, logging, and UI state.
+```
+
+The diagram represents logical boundaries, not a requirement to adopt a
+framework or build system.
+
+## 4. Data model
+
+### 4.1 IndexedDB stores
+
+Retain `ideas`. Add:
+
+  -----------------------------------------------------------------------
+  Store                   Key path                Purpose
+  ----------------------- ----------------------- -----------------------
+  `ideas`                 `id`                    Existing idea/project
+                                                  records.
+
+  `documents`             `id`                    Standalone technical
+                                                  documents.
+
+  `templates`             `id`                    Built-in and
+                                                  user-defined template
+                                                  definitions.
+
+  `settings` (optional)   `key`                   Application preferences
+                                                  and feature settings
+                                                  not already stored
+                                                  elsewhere.
+  -----------------------------------------------------------------------
+
+Suggested indexes:
+
+**documents** - `updatedAt` - `type` - `status` - `templateId` -
+`createdAt`
+
+**templates** - `category` - `updatedAt` - `isBuiltIn`
+
+Only add indexes that are used by actual queries. IndexedDB index
+definitions are part of the database upgrade and should be covered by
+migration tests.
+
+### 4.2 Document entity
+
+Illustrative schema:
+
+``` json
+{
+  "id": "uuid",
+  "schemaVersion": 1,
+  "title": "Edge Runtime Architecture",
+  "type": "technical-design",
+  "status": "draft",
+  "templateId": "technical-design",
+  "templateVersion": 1,
+  "templateSnapshot": {
+    "name": "Technical Design Document",
+    "sections": []
+  },
+  "metadata": {
+    "summary": "",
+    "author": "",
+    "createdFor": "",
+    "tags": [],
+    "reviewers": [],
+    "references": []
+  },
+  "sections": [
+    {
+      "id": "context",
+      "title": "Context",
+      "description": "Explain the background and problem.",
+      "guidance": "What exists today? Why is a change needed?",
+      "required": true,
+      "enabled": true,
+      "order": 0,
+      "content": ""
+    }
+  ],
+  "relationships": {
+    "ideaIds": [],
+    "documentIds": []
+  },
+  "createdAt": "2026-12-13T00:00:00.000Z",
+  "updatedAt": "2026-12-13T00:00:00.000Z"
+}
+```
+
+The example is illustrative. The implementation should validate required
+fields and normalize optional arrays, but should not discard unknown
+fields during import unless there is a clear reason.
+
+**Important distinction:** `templateSnapshot` records the template
+structure at document creation time. `sections` is the document's
+editable structure and content. Editing a template later must not mutate
+existing documents.
+
+### 4.3 Template entity
+
+``` json
+{
+  "id": "engineering-rfc",
+  "schemaVersion": 1,
+  "version": 1,
+  "name": "Engineering RFC",
+  "category": "engineering",
+  "description": "Propose a technical change for review.",
+  "isBuiltIn": true,
+  "sections": [
+    {
+      "id": "summary",
+      "title": "Summary",
+      "description": "Short statement of the proposal.",
+      "guidance": "Describe the proposed change and its intended outcome.",
+      "required": true,
+      "enabledByDefault": true,
+      "order": 0
+    }
+  ],
+  "createdAt": "2026-12-13T00:00:00.000Z",
+  "updatedAt": "2026-12-13T00:00:00.000Z"
+}
+```
+
+Template definitions contain structure and guidance, not document
+content. A built-in template should be seeded idempotently:
+initialization must not overwrite a user's customized copy or a custom
+template with the same ID.
+
+### 4.4 Legacy nested documents
+
+Existing nested documents are likely shaped as:
+
+``` json
+{
+  "id": "legacy-id",
+  "title": "Document title",
+  "content": "# Markdown"
+}
+```
+
+They remain valid inside `ideas.docs` during the initial release.
+
+Conversion should be explicit and non-destructive: - **Create standalone
+copy:** create a new `documents` record with the legacy title and
+Markdown content, optionally in a single "Content" section, and link it
+to the source idea. - Do not delete the original nested document. - Do
+not automatically convert every nested doc during database upgrade. - A
+future "move" operation may be added only with a clear transactional
+implementation and undo/recovery strategy.
+
+## 5. Database versioning and migration
+
+The current database is `IdeaVaultDB`, version `1`. The next schema
+version should increment the database version and create new
+stores/indexes in `onupgradeneeded`.
+
+Migration principles: 1. Never clear or recreate the `ideas` store. 2.
+Keep the existing key path and indexes unless a separate migration is
+justified. 3. Create `documents`, `templates`, and optional `settings`
+stores additively. 4. Seed built-in templates after the database is
+available, using idempotent `get`/`put` logic. 5. Keep data migration
+separate from schema creation where practical. 6. Offer or prompt for a
+JSON backup before enabling conversion workflows. 7. Handle `blocked`,
+`error`, and `versionchange` events so multiple tabs do not leave the
+database in a confusing state.
+
+Do not automatically transform nested docs during `onupgradeneeded`.
+Schema upgrades should be quick and predictable; content conversion
+belongs in an explicit service operation.
+
+## 6. Application modules
+
+A practical source layout:
+
+``` text
+/
+├── index.html
+├── assets/
+│   ├── css/
+│   │   └── app.css
+│   └── js/
+│       ├── app.js
+│       ├── core/
+│       │   ├── db.js
+│       │   ├── ids.js
+│       │   ├── validation.js
+│       │   └── events.js
+│       ├── ideas/
+│       │   ├── idea-service.js
+│       │   └── idea-view.js
+│       ├── documents/
+│       │   ├── document-model.js
+│       │   ├── document-repository.js
+│       │   ├── document-service.js
+│       │   ├── document-view.js
+│       │   ├── document-workspace.js
+│       │   └── legacy-converter.js
+│       ├── templates/
+│       │   ├── template-model.js
+│       │   ├── template-repository.js
+│       │   ├── template-service.js
+│       │   └── template-editor.js
+│       ├── markdown/
+│       │   ├── renderer.js
+│       │   └── sanitizer.js
+│       └── export/
+│           ├── markdown-export.js
+│           └── backup-service.js
+└── templates/
+    ├── research/
+    ├── architecture/
+    ├── engineering/
+    └── development/
+```
+
+This is a target logical structure, not a requirement to split
+deployment into many files immediately. If single-file distribution
+remains desirable, source modules can later be bundled into a single
+HTML artifact.
+
+### Module responsibilities
+
+-   `db.js`: open/upgrade database and expose transaction-safe store
+    access.
+-   `document-repository.js`: persistence operations only.
+-   `document-service.js`: application rules, validation, timestamps,
+    relationships.
+-   `template-service.js`: template seeding, cloning, validation, and
+    document initialization.
+-   `legacy-converter.js`: explicit conversion from `idea.docs` to
+    standalone documents.
+-   `renderer.js`: Markdown-to-HTML conversion.
+-   `sanitizer.js`: sanitize rendered HTML before inserting it into the
+    DOM.
+-   `markdown-export.js`: assemble document sections in configured
+    order.
+-   `backup-service.js`: versioned export/import and validation.
+
+Avoid allowing UI components to write directly to IndexedDB. UI calls
+services; services call repositories.
+
+## 7. Markdown pipeline and security
+
+Markdown remains the canonical format.
+
+Recommended pipeline:
+
+``` text
+Markdown source
+   ↓
+Markdown parser
+   ↓
+HTML fragment
+   ↓
+HTML sanitizer
+   ↓
+DOM insertion
+```
+
+Use a maintained Markdown parser such as Marked and a sanitizer such as
+DOMPurify. The current custom preview styling can be retained, but do
+not treat custom Markdown-to-HTML conversion as a security boundary.
+
+Security requirements: - Sanitize rendered HTML before assigning it to
+`innerHTML`. - Treat imported Markdown and imported template strings as
+untrusted input. - Do not execute embedded scripts or arbitrary HTML. -
+Validate links and use safe link attributes where applicable. - Keep raw
+Markdown available for export regardless of preview rendering.
+
+Syntax highlighting can be added later with Highlight.js or Prism; it is
+not required for the first release.
+
+## 8. User interface architecture
+
+Recommended top-level navigation: - Ideas - Documents - Templates
+
+Quick Notes can be added after the main workflow is validated.
+
+### Document list
+
+Show title, document type, status, updated date, and optional linked
+idea. Provide search and lightweight filters.
+
+### Document creation
+
+1.  Select template.
+2.  Enter title and optional project relationship.
+3.  Configure section structure.
+4.  Create document.
+
+Keep this flow short. Advanced metadata should not block document
+creation.
+
+### Document workspace
+
+Use a two-part mental model: - **Outline:** section navigation,
+completion/required indicators, document-level preview. - **Editor:**
+current section title, purpose, writing guidance, Markdown editor,
+preview toggle.
+
+On narrow screens, show one pane at a time. Avoid presenting every
+section editor simultaneously.
+
+## 9. Export formats
+
+### Markdown export (P0)
+
+Assemble enabled sections in `order` and render headings plus section
+content. The export should not include internal guidance or editor-only
+metadata unless explicitly requested.
+
+Suggested document header:
+
+``` markdown
+---
+title: "Document title"
+type: "engineering-rfc"
+status: "draft"
+created: "2026-12-13T00:00:00.000Z"
+updated: "2026-12-13T00:00:00.000Z"
+---
+
+# Summary
+
+...
+```
+
+Metadata front matter is optional and should be documented. If a plain
+Markdown export is preferred, omit front matter and export the title
+plus section headings.
+
+### JSON backup (P0)
+
+Introduce a new versioned backup format while continuing to accept the
+current idea-only formats.
+
+Illustrative envelope:
+
+``` json
+{
+  "app": "IdeaVault",
+  "backupVersion": 2,
+  "exportedAt": "2026-12-13T00:00:00.000Z",
+  "ideas": [],
+  "documents": [],
+  "templates": [],
+  "settings": {}
+}
+```
+
+Import must validate the envelope, preview counts, and offer conflict
+behavior. Preserve the existing import strategies for ideas where
+possible.
+
+### Later formats
+
+PDF and DOCX should be considered only after the Markdown representation
+and section ordering are stable.
+
+## 10. Search strategy
+
+For the initial implementation, load the small local collections and
+search title/content in memory, consistent with the existing app's
+approach. If document volume grows, add IndexedDB indexes or a dedicated
+search index.
+
+Search should include: - Document title. - Section content. - Tags and
+metadata. - Related idea title, if linked.
+
+Do not introduce a separate search engine for the MVP.
+
+## 11. Error handling and durability
+
+-   Surface IndexedDB initialization and write failures to the user.
+-   Do not display "saved" until the persistence operation succeeds.
+-   Keep the last in-memory editor state if a write fails and offer
+    retry.
+-   Debounce autosave if used; serialize writes per document to prevent
+    out-of-order saves.
+-   Update `updatedAt` on successful persistence.
+-   Avoid saving every keystroke synchronously.
+-   Confirm destructive operations and provide undo where feasible.
+-   Make export available even if optional features fail.
+
+## 12. Testing strategy
+
+### Unit-level
+
+-   Template validation and document initialization.
+-   Section ordering and enabled/disabled behavior.
+-   Markdown assembly and export.
+-   Legacy document conversion.
+-   Backup envelope validation and conflict handling.
+
+### Integration
+
+-   IndexedDB upgrade from version 1.
+-   CRUD for each new store.
+-   Built-in template seeding is idempotent.
+-   Template edits do not mutate documents created earlier.
+-   Existing ideas and nested docs remain unchanged.
+-   Export/import round trip preserves data.
+
+### Manual UX
+
+-   Phone-sized viewport.
+-   Light and dark themes.
+-   Long documents and long section titles.
+-   Empty and partially complete documents.
+-   Offline use after initial assets are available.
+-   Multiple open tabs and database version changes.
+
+## 13. Key architectural decisions
+
+### ADR-001 --- Evolve, do not rewrite
+
+Retain the existing HTML/JavaScript application and its IndexedDB
+database. A framework migration is not required to deliver the document
+system.
+
+### ADR-002 --- Documents are first-class entities
+
+New documents live in a dedicated `documents` store. Idea records may
+reference them, but documents do not require an idea parent.
+
+### ADR-003 --- Markdown is canonical
+
+Store section content as Markdown strings. Rendered HTML is derived and
+must not be the source of truth.
+
+### ADR-004 --- Snapshot templates into documents
+
+A document captures the template structure used at creation. Template
+updates affect future documents only.
+
+### ADR-005 --- Legacy conversion is explicit and non-destructive
+
+Keep existing nested docs and offer copy-based conversion. Do not
+silently migrate content during schema upgrade.
+
+### ADR-006 --- Local-first, no backend prerequisite
+
+IndexedDB remains the persistence layer for the MVP. Cloud sync is
+outside the initial scope.
+
+## 14. Open questions to resolve during implementation
+
+1.  Should the document list be a top-level tab, a navigation
+    destination, or a switchable workspace?
+2.  Should section content be stored directly on each section or in a
+    normalized separate content store? Start embedded in the document
+    unless real usage demonstrates a need to split it.
+3.  Should built-in templates be immutable, or may users edit them
+    directly? Recommended: preserve built-ins and let users duplicate
+    them.
+4.  Should Quick Notes be a separate entity or simply lightweight
+    documents? Defer this decision.
+5.  Should exports default to front matter or plain Markdown? Provide a
+    simple default and optionally a setting later.

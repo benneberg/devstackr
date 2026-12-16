@@ -60,7 +60,7 @@ jobs:
           test "$API_CODE" = "400"
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-bundle
           path: dist/
